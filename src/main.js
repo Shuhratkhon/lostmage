@@ -1,6 +1,6 @@
 import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 import { Hand } from './gestures.js';
-import { Fx } from './fire.js';
+import { Fx, cam } from './fire.js';
 
 const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -12,15 +12,17 @@ const hud = document.getElementById('hud');
 const help = document.getElementById('help');
 const goBtn = document.getElementById('go');
 
-let W = 0, H = 0, debug = false;
+let W = 0, H = 0, debug = false, flip = 1;
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   W = canvas.width = Math.round(innerWidth * dpr);
   H = canvas.height = Math.round(innerHeight * dpr);
+  cam.set(W, H);
 }
 addEventListener('resize', resize); resize();
 addEventListener('keydown', e => {
   if (e.key === 'd' || e.key === 'D') debug = !debug;
+  if (e.key === 'f' || e.key === 'F') flip = -flip; // beam comes out of the back of the hand? flip it
   if (e.key === 'h' || e.key === 'H') help.style.display = help.style.display === 'none' ? '' : 'none';
 });
 
@@ -62,14 +64,14 @@ function frame(nowMs) {
   // shake the whole picture after explosions
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-  const sh = fx.shake * fx.shake * 30;
-  ctx.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+  const sh = fx.shake * fx.shake * 30, shx = (Math.random() - 0.5) * sh, shy = (Math.random() - 0.5) * sh;
+  ctx.translate(shx, shy);
 
   if (video.readyState >= 2) {
     ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1);
     ctx.drawImage(video, L.ox, L.oy, L.dw, L.dh);
     ctx.restore();
-    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, 0, W, H); // darker so fire pops
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(0, 0, W, H); // darker so fire pops
   }
 
   // hand tracking (only when the camera has a new frame)
@@ -83,7 +85,7 @@ function frame(nowMs) {
       if (seen.has(key)) return; seen.add(key);
       const pts = lm.map(q => ({ x: W - (L.ox + q.x * L.dw), y: L.oy + q.y * L.dh }));
       if (!hands.has(key)) hands.set(key, new Hand(key));
-      hands.get(key).update(pts, now, events);
+      hands.get(key).update(pts, results.worldLandmarks?.[i], now, events, flip);
     });
     for (const k of [...hands.keys()]) if (!seen.has(k) && now - hands.get(k).lastT > 0.25) hands.delete(k);
     checkClash(now);
@@ -100,36 +102,45 @@ function frame(nowMs) {
   for (const h of list) {
     if (now - h.lastT > 0.15) continue; // hand briefly lost
     const { x, y } = h.palm, s = h.size;
-    if (h.beam) {
-      const b = fx.beam(x, y, h.dir.x, h.dir.y, s, h.power, dt, W, H);
+    if (h.beam && h.dir) {
+      // beam in 3D: starts just in front of the palm, goes where the palm faces
+      const z = cam.depth(s), P = cam.world(x, y, z), k = s * z / cam.f;
+      const P0 = { x: P.x + h.dir.x * k * 0.3, y: P.y + h.dir.y * k * 0.3, z: P.z + h.dir.z * k * 0.3 };
+      const b = fx.beam(P0, h.dir, k * 0.32 * Math.sqrt(h.power), h.power, dt);
+      fx.flame(x, y - s * 0.1, s * 0.5, h.power, 160, dt);
       // beam feeds the other hand's fire and flying fireballs
-      for (const o of list) if (o !== h && !o.beam && nearBeam(b, o.palm, o.size * 1.2)) o.feed = Math.min(2, o.feed + dt * 1.5);
-      for (const p of fx.proj) if (nearBeam(b, p, p.r * 1.5)) { p.power = Math.min(4, p.power + dt * 2); p.r *= 1 + dt * 0.8; }
+      for (const o of list) {
+        if (o === h || o.beam) continue;
+        const oz = cam.depth(o.size);
+        if (near3(b, cam.world(o.palm.x, o.palm.y, oz), o.size * oz / cam.f)) o.feed = Math.min(2, o.feed + dt * 1.5);
+      }
+      for (const p of fx.proj) if (near3(b, p, p.rw * 1.5)) { p.power = Math.min(4, p.power + dt * 2); p.rw *= 1 + dt * 0.6; }
     } else if (h.fist) {
       const c = Math.min(1, h.charge / 0.5);
-      fx.flame(x, y - s * 0.15, s * (1.1 + c * 0.3), h.power, 340, dt);
-      fx.glow(x, y, s * (1.6 + c), 0.35 + c * 0.35);
-      if (c >= 1 && Math.random() < dt * 20) fx.sparkBurst(x, y, s * 0.5, 1, { vmin: 1, vmax: 2, g: -s * 2 });
+      fx.flame(x, y - s * 0.2, s * (1.05 + c * 0.25), h.power, 480, dt);
+      fx.glow(x, y, s * (1.1 + c * 0.6), 0.15 + c * 0.25);
+      if (c >= 1 && Math.random() < dt * 25) fx.sparkBurst(x, y - s * 0.3, s * 0.5, 1, { vmin: 0.5, vmax: 1.5, g: -s * 2, wig: s * 2 });
     } else if (h.flame > 0.05) {
-      fx.flame(x, y - s * 0.2, s * 0.9 * h.flame, h.power, 220, dt);
-      fx.glow(x, y, s * 1.5 * h.flame, 0.3);
+      fx.flame(x, y - s * 0.25, s * 0.8 * h.flame, h.power, 360, dt);
+      fx.glow(x, y, s * 1.1 * h.flame, 0.14);
     }
   }
 
-  fx.update(dt, W, H);
-  fx.draw(ctx);
+  fx.update(dt);
+  fx.draw(ctx, shx, shy);
 
   if (debug && results) drawDebug(list);
   hud.textContent = `${fpsAvg.toFixed(0)} fps   particles ${fx.count}` + (debug ? '\n' + list.map(h =>
-    `${h.key}: ${h.beam ? 'BEAM' : h.fist ? 'FIST' : 'OPEN'}  speed ${(h.speed / h.size).toFixed(1)}  power ${h.power.toFixed(2)}  charge ${h.charge.toFixed(2)}`).join('\n') : '');
+    `${h.key}: ${h.beam ? 'BEAM' : h.fist ? 'FIST' : 'OPEN'}  dir ${h.dir ? [h.dir.x, h.dir.y, h.dir.z].map(v => v.toFixed(1)).join(',') : '-'}  speed ${(h.speed / h.size).toFixed(1)}  power ${h.power.toFixed(2)}  charge ${h.charge.toFixed(2)}`).join('\n') : '');
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-function nearBeam(b, p, r) {
-  const px = p.x - b.x, py = p.y - b.y, along = px * b.dx + py * b.dy;
-  if (along < 0) return false;
-  return Math.abs(px * b.dy - py * b.dx) < r + b.w * 0.5;
+// is 3D point p within r of beam b?
+function near3(b, p, r) {
+  const v = { x: p.x - b.P.x, y: p.y - b.P.y, z: p.z - b.P.z }, t = v.x * b.d.x + v.y * b.d.y + v.z * b.d.z;
+  if (t < 0 || t > b.L) return false;
+  return Math.hypot(v.x - b.d.x * t, v.y - b.d.y * t, v.z - b.d.z * t) < r + b.w;
 }
 
 // two fists hitting each other -> explosion

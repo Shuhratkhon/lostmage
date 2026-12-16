@@ -2,6 +2,9 @@
 // poses (open, fist, beam), motion (speed, shake) and one-shot events (throws, snaps).
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const norm = v => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
 // [mcp, pip, dip, tip] for index, middle, ring, pinky
 const FINGERS = [[5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
 
@@ -22,7 +25,8 @@ export class Hand {
     this.lastT = 0;
   }
 
-  update(p, now, events) {
+  // p: 21 screen points; wl: 21 MediaPipe world points (metres, raw camera image axes)
+  update(p, wl, now, events, flip = 1) {
     const dt = this.lastT ? Math.min(0.1, Math.max(0.001, now - this.lastT)) : 0.033;
     this.lastT = now;
     this.p = p;
@@ -63,12 +67,14 @@ export class Hand {
     this.fist = curled >= 3;
     this.open = !this.fist;
     this.beam = this.open && curled === 0 && (this.beam ? minStraight > 0.9 : minStraight > 0.955);
-    if (this.beam) {
-      // beam goes the way the fingers point
-      let tx = 0, ty = 0;
-      for (const t of [8, 12, 16, 20]) { tx += p[t].x / 4; ty += p[t].y / 4; }
-      const dx = tx - p[0].x, dy = ty - p[0].y, l = Math.hypot(dx, dy) || 1;
-      this.dir = { x: dx / l, y: dy / l };
+    // 3D palm direction (where the palm faces). Raw camera frames: MediaPipe's
+    // "Left" label is the user's real right hand. x is flipped for the mirrored view.
+    if (wl) {
+      const a = sub(wl[5], wl[0]), b = sub(wl[17], wl[0]);
+      const n = cross(a, b), sgn = (this.key === 'Left' ? 1 : -1) * flip;
+      let d = norm({ x: -n.x * sgn, y: n.y * sgn, z: n.z * sgn });
+      if (this.dir) d = norm({ x: this.dir.x * 0.4 + d.x * 0.6, y: this.dir.y * 0.4 + d.y * 0.6, z: this.dir.z * 0.4 + d.z * 0.6 });
+      this.dir = d;
     }
 
     // shake: fast direction reversals
@@ -86,18 +92,18 @@ export class Hand {
     this.flame = this.cd > 0 ? 0 : Math.min(1, this.flame + dt * 2.5);
     const fling = this.speed > 9 * this.size && disp > 1.3 * this.size;
     const towardCam = this.sizeRate > 2.2;
-    const base = { x: this.palm.x, y: this.palm.y, vx: this.vx, vy: this.vy, size: this.size, power: this.power, hand: this };
+    const base = { x: this.palm.x, y: this.palm.y, vx: this.vx, vy: this.vy, sizeRate: Math.max(0, this.sizeRate), size: this.size, power: this.power, hand: this };
     if (this.fist) {
       if (this.speed < 2.5 * this.size) this.charge += dt;
       const punch = fling || towardCam;
       if (punch && this.charge >= 0.5 && this.cd <= 0) {
-        events.push({ ...base, type: 'fireball', toward: towardCam && !fling });
+        events.push({ ...base, type: 'fireball' });
         this.cd = 0.6;
       }
       if (punch) this.charge = 0; // uncharged punch = shadow boxing, no throw
     } else {
       this.charge = 0;
-      if (!this.beam && fling && this.flame >= 1 && this.cd <= 0) {
+      if (!this.beam && (fling || towardCam) && this.flame >= 1 && this.cd <= 0) {
         events.push({ ...base, type: 'bomb' });
         this.cd = 0.7;
       }
