@@ -1,0 +1,159 @@
+import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+import { Hand } from './gestures.js';
+import { Fx } from './fire.js';
+
+const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const video = document.getElementById('cam');
+const hud = document.getElementById('hud');
+const help = document.getElementById('help');
+const goBtn = document.getElementById('go');
+
+let W = 0, H = 0, debug = false;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  W = canvas.width = Math.round(innerWidth * dpr);
+  H = canvas.height = Math.round(innerHeight * dpr);
+}
+addEventListener('resize', resize); resize();
+addEventListener('keydown', e => {
+  if (e.key === 'd' || e.key === 'D') debug = !debug;
+  if (e.key === 'h' || e.key === 'H') help.style.display = help.style.display === 'none' ? '' : 'none';
+});
+
+const fx = new Fx();
+const hands = new Map();
+let landmarker, lastVT = -1, results = null;
+let clash = { d: 0, cd: 0, t: 0 };
+
+goBtn.onclick = async () => {
+  goBtn.disabled = true; goBtn.textContent = 'Loading...';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = stream; await video.play();
+    const files = await FilesetResolver.forVisionTasks(WASM);
+    const opts = { baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.6, minTrackingConfidence: 0.5 };
+    try { landmarker = await HandLandmarker.createFromOptions(files, opts); }
+    catch { opts.baseOptions.delegate = 'CPU'; landmarker = await HandLandmarker.createFromOptions(files, opts); }
+    document.getElementById('start').remove();
+  } catch (err) {
+    goBtn.disabled = false; goBtn.textContent = 'Try again';
+    alert('Could not start: ' + err.message);
+  }
+};
+
+// camera frame -> screen ("cover" fit, mirrored)
+function layout() {
+  const vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
+  const s = Math.max(W / vw, H / vh), dw = vw * s, dh = vh * s;
+  return { ox: (W - dw) / 2, oy: (H - dh) / 2, dw, dh };
+}
+
+let last = performance.now(), fpsAvg = 60;
+function frame(nowMs) {
+  const dt = Math.min(0.05, (nowMs - last) / 1000); last = nowMs;
+  fpsAvg += (1 / Math.max(dt, 1e-3) - fpsAvg) * 0.05;
+  const now = nowMs / 1000;
+  const L = layout();
+
+  // shake the whole picture after explosions
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const sh = fx.shake * fx.shake * 30;
+  ctx.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+
+  if (video.readyState >= 2) {
+    ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1);
+    ctx.drawImage(video, L.ox, L.oy, L.dw, L.dh);
+    ctx.restore();
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, 0, W, H); // darker so fire pops
+  }
+
+  // hand tracking (only when the camera has a new frame)
+  const events = [];
+  if (landmarker && video.readyState >= 2 && video.currentTime !== lastVT) {
+    lastVT = video.currentTime;
+    results = landmarker.detectForVideo(video, nowMs);
+    const seen = new Set();
+    results.landmarks.forEach((lm, i) => {
+      const key = results.handedness[i]?.[0]?.categoryName ?? String(i);
+      if (seen.has(key)) return; seen.add(key);
+      const pts = lm.map(q => ({ x: W - (L.ox + q.x * L.dw), y: L.oy + q.y * L.dh }));
+      if (!hands.has(key)) hands.set(key, new Hand(key));
+      hands.get(key).update(pts, now, events);
+    });
+    for (const k of [...hands.keys()]) if (!seen.has(k) && now - hands.get(k).lastT > 0.25) hands.delete(k);
+    checkClash(now);
+  }
+
+  for (const e of events) {
+    if (e.type === 'snap') fx.snap(e.x, e.y, e.size, e.power);
+    if (e.type === 'bomb') fx.launch(e, 'bomb');
+    if (e.type === 'fireball') fx.launch(e, 'ball');
+  }
+
+  // continuous fire on each hand
+  const list = [...hands.values()];
+  for (const h of list) {
+    if (now - h.lastT > 0.15) continue; // hand briefly lost
+    const { x, y } = h.palm, s = h.size;
+    if (h.beam) {
+      const b = fx.beam(x, y, h.dir.x, h.dir.y, s, h.power, dt, W, H);
+      // beam feeds the other hand's fire and flying fireballs
+      for (const o of list) if (o !== h && !o.beam && nearBeam(b, o.palm, o.size * 1.2)) o.feed = Math.min(2, o.feed + dt * 1.5);
+      for (const p of fx.proj) if (nearBeam(b, p, p.r * 1.5)) { p.power = Math.min(4, p.power + dt * 2); p.r *= 1 + dt * 0.8; }
+    } else if (h.fist) {
+      const c = Math.min(1, h.charge / 0.5);
+      fx.flame(x, y - s * 0.15, s * (1.1 + c * 0.3), h.power, 340, dt);
+      fx.glow(x, y, s * (1.6 + c), 0.35 + c * 0.35);
+      if (c >= 1 && Math.random() < dt * 20) fx.sparkBurst(x, y, s * 0.5, 1, { vmin: 1, vmax: 2, g: -s * 2 });
+    } else if (h.flame > 0.05) {
+      fx.flame(x, y - s * 0.2, s * 0.9 * h.flame, h.power, 220, dt);
+      fx.glow(x, y, s * 1.5 * h.flame, 0.3);
+    }
+  }
+
+  fx.update(dt, W, H);
+  fx.draw(ctx);
+
+  if (debug && results) drawDebug(list);
+  hud.textContent = `${fpsAvg.toFixed(0)} fps   particles ${fx.count}` + (debug ? '\n' + list.map(h =>
+    `${h.key}: ${h.beam ? 'BEAM' : h.fist ? 'FIST' : 'OPEN'}  speed ${(h.speed / h.size).toFixed(1)}  power ${h.power.toFixed(2)}  charge ${h.charge.toFixed(2)}`).join('\n') : '');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function nearBeam(b, p, r) {
+  const px = p.x - b.x, py = p.y - b.y, along = px * b.dx + py * b.dy;
+  if (along < 0) return false;
+  return Math.abs(px * b.dy - py * b.dx) < r + b.w * 0.5;
+}
+
+// two fists hitting each other -> explosion
+function checkClash(now) {
+  const hs = [...hands.values()];
+  const dt = clash.t ? now - clash.t : 0.033; clash.t = now;
+  clash.cd = Math.max(0, clash.cd - dt);
+  if (hs.length !== 2 || !hs[0].fist || !hs[1].fist) { clash.d = 0; return; }
+  const [a, b] = hs, d = Math.hypot(a.palm.x - b.palm.x, a.palm.y - b.palm.y), s = (a.size + b.size) / 2;
+  const closing = clash.d ? (clash.d - d) / Math.max(dt, 0.016) : 0;
+  clash.d = d;
+  if (clash.cd <= 0 && d < 1.5 * s && closing > 5 * s) {
+    fx.explode((a.palm.x + b.palm.x) / 2, (a.palm.y + b.palm.y) / 2, s * 1.1, (a.power + b.power) / 2);
+    clash.cd = 0.5;
+  }
+}
+
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function drawDebug(list) {
+  ctx.strokeStyle = 'rgba(0,255,200,0.7)'; ctx.fillStyle = '#0fc'; ctx.lineWidth = 2;
+  for (const h of list) {
+    ctx.beginPath();
+    for (const [a, b] of BONES) { ctx.moveTo(h.p[a].x, h.p[a].y); ctx.lineTo(h.p[b].x, h.p[b].y); }
+    ctx.stroke();
+    for (const q of h.p) ctx.fillRect(q.x - 3, q.y - 3, 6, 6);
+  }
+}

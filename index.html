@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zagical - Fire</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; color: #fff; }
+  #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #cam { display: none; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(#2a0d00, #000 70%); }
+  #start h1 { margin: 0; font-size: 56px; letter-spacing: 2px; color: #ffb347; text-shadow: 0 0 24px #ff5a00; }
+  #start p { margin: 0; opacity: .8; max-width: 420px; text-align: center; line-height: 1.5; }
+  #go { font-size: 20px; padding: 14px 34px; border: 0; border-radius: 40px; background: linear-gradient(#ffb347, #ff5a00); color: #200; font-weight: 700; cursor: pointer; }
+  #go:disabled { opacity: .6; cursor: wait; }
+  #hud { position: fixed; left: 12px; top: 10px; font: 13px/1.5 monospace; text-shadow: 0 0 4px #000; pointer-events: none; white-space: pre; }
+  #help { position: fixed; right: 12px; bottom: 10px; font-size: 13px; line-height: 1.6; text-align: right; opacity: .75; text-shadow: 0 0 4px #000; pointer-events: none; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<canvas id="stage"></canvas>
+<div id="hud"></div>
+<div id="help">
+  Open hand: flame · Fling open hand: fire-bomb<br>
+  Fist: strong flame · Hold still, then punch: fireball<br>
+  Two fists together: blast · Snap: sparks<br>
+  Straight fingers: beam · Shake: more power<br>
+  D: debug · H: hide help
+</div>
+<div id="start">
+  <h1>ZAGICAL</h1>
+  <p>Fire. Turn on your camera and use your hands.<br>The video stays on your device.</p>
+  <button id="go">Start camera</button>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
