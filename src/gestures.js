@@ -82,10 +82,14 @@ export class Hand {
     this.thumbFlex = ang(sub(w[2], w[1]), sub(w[3], w[2])) + ang(sub(w[3], w[2]), sub(w[4], w[3]));
     const avg = this.flex.reduce((a, b) => a + b, 0) / 4;
     const curled = this.flex.filter(f => f > 150).length;
-    const straight = this.flex.filter(f => f < 40).length;
+    // "straight" = middle and end joints nearly flat (knuckle angle varies a lot between people)
+    this.bendPD = FINGERS.map(([m, p, d, t]) => ang(sub(w[p], w[m]), sub(w[d], w[p])) + ang(sub(w[d], w[p]), sub(w[t], w[d])));
+    this.knuckle = FINGERS.map(([m, p]) => ang(sub(w[m], w[0]), sub(w[p], w[m])));
+    const beamLimit = this.pose === 'beam' ? 70 : 50; // easier to keep than to start
+    const straight = FINGERS.filter((_, i) => this.bendPD[i] < beamLimit && this.knuckle[i] < 55).length;
     let raw = 'none';
     if (curled >= 3 && avg > 150) raw = 'fist';
-    else if (straight === 4 && this.thumbFlex < 60) raw = 'beam';
+    else if (straight === 4 && this.thumbFlex < 90) raw = 'beam';
     else if (avg < 120 && curled === 0) raw = 'open';
     if (raw === this.cand) this.candT += dt; else { this.cand = raw; this.candT = 0; }
     if (this.cand !== this.pose && this.candT >= HOLD[this.cand]) { this.pose = this.cand; this.poseT = 0; }

@@ -144,7 +144,7 @@ function frame(nowMs) {
 
   if (debug && results) drawDebug(list);
   hud.textContent = `${fpsAvg.toFixed(0)} fps   particles ${fx.count}` + (debug ? '\n' + list.map(h =>
-    `${h.key}: ${h.pose.toUpperCase()}${h.lit ? ' (lit)' : ''}  bend ${h.flex.map(f => f.toFixed(0)).join('/')} thumb ${h.thumbFlex.toFixed(0)}  palmSide ${h.side.toFixed(1)}  dir ${h.dir ? [h.dir.x, h.dir.y, h.dir.z].map(v => v.toFixed(1)).join(',') : '-'}  speed ${(h.speed / h.size).toFixed(1)}  power ${h.power.toFixed(2)}  charge ${h.charge.toFixed(2)}`).join('\n') : '');
+    `${h.key}: ${h.pose.toUpperCase()}${h.lit ? ' (lit)' : ''}  bend ${h.flex.map(f => f.toFixed(0)).join('/')}  joints ${h.bendPD.map(f => f.toFixed(0)).join('/')}  knuckles ${h.knuckle.map(f => f.toFixed(0)).join('/')} thumb ${h.thumbFlex.toFixed(0)}  palmSide ${h.side.toFixed(1)}  dir ${h.dir ? [h.dir.x, h.dir.y, h.dir.z].map(v => v.toFixed(1)).join(',') : '-'}  speed ${(h.speed / h.size).toFixed(1)}  power ${h.power.toFixed(2)}  charge ${h.charge.toFixed(2)}`).join('\n') : '');
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
