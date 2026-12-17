@@ -83,5 +83,18 @@ No levels, skill only. Auto-save in the browser.
 - Name / domain: **LostMage**
 - Interface: clean white and soft
 
+## Settings
+- Movement sensitivity sliders (walk/run, turn, jump, roll) + dead zone; re-calibrate button
+- Camera distance / height (always third person)
+- Any hand casts any spell (no left/right setting)
+- Microphone is required (voice commands have no button fallback)
+- Graphics: always medium (no option)
+- Sound: always on, medium (use the computer's volume)
+- No colourblind mode
+- Languages: English, Spanish, Chinese, Korean, Hindi, German, French, Vietnamese, Russian, Arabic, Uzbek
+  (voice commands and the old wizard's lines in each language; Arabic needs a right-to-left layout)
+- Pause: say "pause" or press the on-screen pause button
+- Difficulty: Normal only (for now)
+
 ## Open
-Friendly creature, settings list, art choices (from free CC0 model packs).
+Friendly creature, art choices (from free CC0 model packs), camera preview in corner (yes/no).
