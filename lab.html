@@ -150,6 +150,93 @@ function person(opts) {
     const t = bone('Torso').getWorldPosition(new V3());
     at('Torso', cape, new V3(t.x, t.y - 0.25, t.z - 0.17), [0.12, 0, 0]);
   }
+  // ---- extra detail pieces ----
+  const wp = n => bone(n).getWorldPosition(new V3());
+  const between = (mesh, a, b) => { mesh.position.copy(a).lerp(b, 0.5); mesh.quaternion.setFromUnitVectors(new V3(0, 1, 0), b.clone().sub(a).normalize()); return mesh; };
+  const T = wp('Torso'), neck = wp('Neck');
+  // shoulder pauldrons with trim
+  if (opts.pauldrons) {
+    for (const side of ['L', 'R']) {
+      const sp = wp('UpperArm' + side), out = Math.sign(sp.x - T.x) || 1;
+      const p = new THREE.Group();
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), std(opts.pauldrons, { metalness: 0.5, roughness: 0.35 }));
+      shell.scale.set(1.15, 0.75, 1.1);
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.147, 0.014, 6, 24), std(opts.trim ?? 0xe9c46a, { metalness: 0.7, roughness: 0.3 }));
+      trim.rotation.x = Math.PI / 2; trim.scale.set(1.15, 1.1, 1);
+      p.add(shell, trim);
+      p.rotation.z = -out * 0.35;
+      at('UpperArm' + side, p, new V3(sp.x + out * 0.02, sp.y + 0.03, sp.z));
+    }
+  }
+  // bracers on the forearms
+  if (opts.bracers) {
+    for (const side of ['L', 'R']) {
+      const a = wp('LowerArm' + side), f = wp('Fist' + side);
+      const br = between(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, a.distanceTo(f) * 0.55, 12), std(opts.bracers)), a.clone().lerp(f, 0.35), f.clone().lerp(a, 0.1));
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.009, 6, 16), std(opts.trim ?? 0xe9c46a, { metalness: 0.7, roughness: 0.3 }));
+      band.rotation.x = Math.PI / 2; br.add(band);
+      at('LowerArm' + side, br, br.position.clone());
+    }
+  }
+  // cross-body satchel strap + bag
+  if (opts.satchel) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.62, 0.02), std(opts.satchel));
+    at('Torso', strap, new V3(T.x, T.y + 0.06, T.z + 0.135), [0, 0, 0.72]);
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.08), std(opts.satchel));
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.07, 0.085), std(opts.trim ?? 0xe9c46a, { metalness: 0.4 }));
+    flap.position.y = 0.05; bag.add(flap);
+    at('Hips', bag, new V3(hips.x - 0.2, hips.y - 0.02, hips.z + 0.06), [0, 0.5, 0]);
+  }
+  // leather belt with buckle and pouches (no robe)
+  if (opts.beltPouch) {
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.028, 8, 28), std(opts.beltPouch));
+    at('Hips', belt, new V3(hips.x, hips.y + 0.06, hips.z), [Math.PI / 2, 0, 0]);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.02), std(opts.trim ?? 0xe9c46a, { metalness: 0.8, roughness: 0.25 }));
+    at('Hips', buckle, new V3(hips.x, hips.y + 0.06, hips.z + 0.18));
+    for (const sx of [-1, 1]) { const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.06), std(opts.beltPouch)); at('Hips', pouch, new V3(hips.x + sx * 0.15, hips.y - 0.01, hips.z + 0.09), [0, sx * 0.6, 0]); }
+  }
+  // high collar / mantle around the neck
+  if (opts.collar) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.11, 20, 1, true), std(opts.collar, { side: THREE.DoubleSide }));
+    at('Torso', c, new V3(neck.x, neck.y - 0.01, neck.z - 0.02));
+  }
+  // short capelet over the shoulders
+  if (opts.capelet) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.3, 0.2, 24, 1, true), std(opts.capelet, { side: THREE.DoubleSide }));
+    const edge = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.014, 6, 32), std(opts.trim ?? 0xe9c46a, { metalness: 0.6, roughness: 0.3 }));
+    edge.rotation.x = Math.PI / 2; edge.position.y = -0.1; c.add(edge);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.035), std(opts.gem ?? 0x7fd6ff, { emissive: opts.gem ?? 0x7fd6ff, emissiveIntensity: 0.6 }));
+    gem.position.set(0, 0.02, 0.16); c.add(gem);
+    at('Torso', c, new V3(neck.x, neck.y - 0.1, neck.z));
+  }
+  // second, shorter skirt layer over the robe
+  if (opts.overskirt) {
+    const o = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.29, 0.36, 24, 1, true), std(opts.overskirt, { side: THREE.DoubleSide }));
+    const edge = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.012, 6, 32), std(opts.trim ?? 0xe9c46a, { metalness: 0.6, roughness: 0.3 }));
+    edge.rotation.x = Math.PI / 2; edge.position.y = -0.18; o.add(edge);
+    at('Hips', o, new V3(hips.x, hips.y - 0.13, hips.z));
+  }
+  // braid down the back with a ribbon
+  if (opts.braid) {
+    const hairMat = std(opts.colors?.Hair ?? 0x6b3e26);
+    for (let i = 0; i < 7; i++) {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(0.075 - i * 0.006, 12, 10), hairMat);
+      s.scale.set(1, 1.25, 1);
+      at('Head', s, new V3(H.x, H.y + 0.12 - i * 0.1, H.z - 0.24 - Math.min(i, 2) * 0.02));
+    }
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.015, 6, 12), std(opts.ribbon ?? 0xf2c6e0));
+    at('Head', rib, new V3(H.x, H.y - 0.5, H.z - 0.27), [Math.PI / 2, 0, 0]);
+  }
+  // little gem hair clip
+  if (opts.hairGem) {
+    const g = new THREE.Mesh(new THREE.OctahedronGeometry(0.05), std(opts.hairGem, { emissive: opts.hairGem, emissiveIntensity: 0.5, metalness: 0.3 }));
+    at('Head', g, new V3(H.x + 0.22, H.y + 0.32, H.z + 0.1));
+  }
+  // broader or narrower upper body (head keeps its size)
+  if (opts.chest) {
+    bone('Torso').scale.x *= opts.chest; bone('Torso').scale.z *= (1 + (opts.chest - 1) * 0.6);
+    bone('Neck').scale.x /= opts.chest; bone('Neck').scale.z /= (1 + (opts.chest - 1) * 0.6);
+  }
   shadows(m);
   const mixer = new THREE.AnimationMixer(m);
   const actions = { Idle: mixer.clipAction(clip(mageG, 'Idle')), Walk: mixer.clipAction(clip(mageG, 'Walk')), Run: mixer.clipAction(clip(mageG, 'Run')), Roll: mixer.clipAction(clip(mageG, 'Roll')) };
@@ -162,8 +249,12 @@ function person(opts) {
 
 const P = (x, z, obj, text) => { obj.position.set(x, 0, z); label(obj, text, 2.5); scene.add(obj); return obj; };
 
-P(-5.5, 2, person({ robe: 0x2f4fa8, hat: 0x2f4fa8, hatBand: 0xe9c46a, colors: { Shirt: 0x2f4fa8, UnderShirt: 0xf2efe6, Pants: 0x24356b, Boots: 0x4a3426, Detail: 0xe9c46a, Hair: 0x3b2a1e, 'Material.006': 0x6b4a2f } }), 'Mage — male');
-P(-3.5, 2, person({ height: 1.68, robe: 0x7a3fa8, hat: 0x7a3fa8, hatBand: 0xf2c6e0, longHair: true, colors: { Shirt: 0x7a3fa8, UnderShirt: 0xf6eef8, Pants: 0x4b2a6b, Boots: 0x4a3426, Detail: 0xf2c6e0, Hair: 0x8a4b2a, 'Material.006': 0x6b4a2f } }), 'Mage — female');
+// male: battle-mage look: broad shoulders, pauldrons, high collar, cape, bracers, belt + satchel
+P(-5.5, 2, person({ height: 1.82, chest: 1.14, pauldrons: 0x2b3f6e, trim: 0xd9a441, bracers: 0x5a3a24, satchel: 0x6b4423, beltPouch: 0x4a2f1c, collar: 0x1e2c4f, cape: 0x8c1f2e,
+  colors: { Shirt: 0x24365f, UnderShirt: 0x1b1f2a, Pants: 0x2a2a33, Boots: 0x3a2618, Detail: 0xd9a441, Hair: 0x241811, 'Material.006': 0x5a3a24 } }), 'Mage — male');
+// female: layered robe, capelet with gem, braid, hair gem, bracers
+P(-3.5, 2, person({ height: 1.7, chest: 0.94, robe: 0x5b2f86, robeLen: 0.7, overskirt: 0xb48ad8, trim: 0xe6c46a, capelet: 0xf3ecf8, gem: 0x7fd6ff, braid: true, ribbon: 0xe6c46a, hairGem: 0x7fd6ff, bracers: 0xf3ecf8, belt: 0xe6c46a,
+  colors: { Shirt: 0x6d3aa0, UnderShirt: 0xf3ecf8, Pants: 0x3d1f5c, Boots: 0x3a2618, Detail: 0xe6c46a, Hair: 0x7a3b1e, 'Material.006': 0x5a3a24 } }), 'Mage — female');
 P(-1.2, 4.5, person({ ears: true, hood: 0x3f7a3a, cape: 0x3f7a3a, colors: { Shirt: 0x5c8a3c, UnderShirt: 0xd8c9a3, Pants: 0x5b4a33, Boots: 0x3e2f22, Detail: 0xc9a35a, Hair: 0xe8d9a0, Skin: 0xe8c39e } }), 'Elf A — ranger');
 P(0.8, 4.5, person({ height: 1.7, ears: true, longHair: true, robe: 0xeaf2e3, colors: { Shirt: 0xa7d3a6, UnderShirt: 0xf4f1e8, Pants: 0x8aa37a, Boots: 0xc9b38a, Detail: 0xd9b45a, Hair: 0xf1e7c6, Skin: 0xf0cfae } }), 'Elf B — traveller');
 P(2.8, 4.5, person({ height: 1.82, ears: true, longHair: true, robe: 0x2e5d4f, belt: 0xc0c0c0, colors: { Shirt: 0x2e5d4f, UnderShirt: 0xdfe6e0, Pants: 0x24463b, Boots: 0x2d2a26, Detail: 0xc0c0c0, Hair: 0xf3f3f3, Skin: 0xe6c3a2 } }), 'Elf C — elder');
@@ -221,8 +312,8 @@ P(2.8, 4.5, person({ height: 1.82, ears: true, longHair: true, robe: 0x2e5d4f, b
   const wings = [-1, 1].map(sx => { const w = new THREE.Mesh(new THREE.ShapeGeometry(wingShape), wingMat); w.scale.x = sx; segs[4].add(w); return w; });
   const glow = new THREE.PointLight(0x5cff9a, 6, 3); g.add(glow);
   shadows(g);
-  g.position.set(7.2, -1.6, 4); g.scale.setScalar(2);
-  label(g, 'Lumi (made in code)', 2.3);
+  g.position.set(7.2, -0.45, 4); g.scale.setScalar(1.25);
+  label(g, 'Lumi (made in code)', 2.4);
   scene.add(g);
   const pts = segs.map(() => new V3());
   updaters.push(t => {
