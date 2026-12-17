@@ -29,7 +29,9 @@ addEventListener('keydown', e => {
 const fx = new Fx();
 const hands = new Map();
 let landmarker, lastVT = -1, results = null;
-let clash = { d: 0, cd: 0, t: 0 };
+let clash = { d: 0, cd: 0, t: 0 }, handId = 0;
+// points a fist burns from: knuckles, finger joints, thumb, back of hand
+const FIST_PTS = [5, 9, 13, 17, 6, 10, 14, 18, 3, 4, 0];
 
 goBtn.onclick = async () => {
   goBtn.disabled = true; goBtn.textContent = 'Loading...';
@@ -37,7 +39,7 @@ goBtn.onclick = async () => {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     video.srcObject = stream; await video.play();
     const files = await FilesetResolver.forVisionTasks(WASM);
-    const opts = { baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.6, minTrackingConfidence: 0.5 };
+    const opts = { baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.7, minHandPresenceConfidence: 0.7, minTrackingConfidence: 0.6 };
     try { landmarker = await HandLandmarker.createFromOptions(files, opts); }
     catch { opts.baseOptions.delegate = 'CPU'; landmarker = await HandLandmarker.createFromOptions(files, opts); }
     document.getElementById('start').remove();
@@ -79,15 +81,24 @@ function frame(nowMs) {
   if (landmarker && video.readyState >= 2 && video.currentTime !== lastVT) {
     lastVT = video.currentTime;
     results = landmarker.detectForVideo(video, nowMs);
+    // match each detected hand to the nearest tracked hand (labels can flicker, positions don't)
     const seen = new Set();
     results.landmarks.forEach((lm, i) => {
-      const key = results.handedness[i]?.[0]?.categoryName ?? String(i);
-      if (seen.has(key)) return; seen.add(key);
+      const wl = results.worldLandmarks?.[i];
+      if (!wl) return;
       const pts = lm.map(q => ({ x: W - (L.ox + q.x * L.dw), y: L.oy + q.y * L.dh }));
-      if (!hands.has(key)) hands.set(key, new Hand(key));
-      hands.get(key).update(pts, results.worldLandmarks?.[i], now, events, flip);
+      const c = { x: (pts[0].x + pts[9].x) / 2, y: (pts[0].y + pts[9].y) / 2 };
+      let best = null, bd = Infinity;
+      for (const h of hands.values()) {
+        if (seen.has(h)) continue;
+        const d = Math.hypot(h.palm.x - c.x, h.palm.y - c.y);
+        if (d < Math.max(3 * h.size, H * 0.25) && d < bd) { bd = d; best = h; }
+      }
+      if (!best) { best = new Hand('hand' + (++handId)); hands.set(best.key, best); }
+      seen.add(best);
+      best.update(pts, wl, results.handedness[i]?.[0]?.categoryName, now, events, flip);
     });
-    for (const k of [...hands.keys()]) if (!seen.has(k) && now - hands.get(k).lastT > 0.25) hands.delete(k);
+    for (const [k, h] of [...hands]) if (!seen.has(h) && now - h.lastT > 0.3) hands.delete(k);
     checkClash(now);
   }
 
@@ -100,9 +111,9 @@ function frame(nowMs) {
   // continuous fire on each hand
   const list = [...hands.values()];
   for (const h of list) {
-    if (now - h.lastT > 0.15) continue; // hand briefly lost
+    if (now - h.lastT > 0.15 || !h.ready) continue; // hand briefly lost / just appeared
     const { x, y } = h.palm, s = h.size;
-    if (h.beam && h.dir) {
+    if (h.beam && h.poseT > 0 && h.dir) {
       // beam in 3D: starts just in front of the palm, goes where the palm faces
       const z = cam.depth(s), P = cam.world(x, y, z), k = s * z / cam.f;
       const P0 = { x: P.x + h.dir.x * k * 0.3, y: P.y + h.dir.y * k * 0.3, z: P.z + h.dir.z * k * 0.3 };
@@ -115,12 +126,14 @@ function frame(nowMs) {
         if (near3(b, cam.world(o.palm.x, o.palm.y, oz), o.size * oz / cam.f)) o.feed = Math.min(2, o.feed + dt * 1.5);
       }
       for (const p of fx.proj) if (near3(b, p, p.rw * 1.5)) { p.power = Math.min(4, p.power + dt * 2); p.rw *= 1 + dt * 0.6; }
-    } else if (h.fist) {
-      const c = Math.min(1, h.charge / 0.5);
-      fx.flame(x, y - s * 0.2, s * (1.05 + c * 0.25), h.power, 480, dt);
-      fx.glow(x, y, s * (1.1 + c * 0.6), 0.15 + c * 0.25);
+    } else if (h.fist && h.lit) {
+      // the whole fist burns: small flames from every knuckle and joint
+      const c = Math.min(1, h.charge / 0.5), k = 1 + c * 0.35;
+      for (const i of FIST_PTS) fx.flame(h.p[i].x, h.p[i].y, s * 0.42 * k, h.power, 75, dt);
+      fx.flame(x, y - s * 0.3, s * 0.8 * k, h.power, 200, dt);
+      fx.glow(x, y, s * (1.3 + c * 0.6), 0.16 + c * 0.25);
       if (c >= 1 && Math.random() < dt * 25) fx.sparkBurst(x, y - s * 0.3, s * 0.5, 1, { vmin: 0.5, vmax: 1.5, g: -s * 2, wig: s * 2 });
-    } else if (h.flame > 0.05) {
+    } else if (h.pose === 'open' && h.flame > 0.05) {
       fx.flame(x, y - s * 0.25, s * 0.8 * h.flame, h.power, 360, dt);
       fx.glow(x, y, s * 1.1 * h.flame, 0.14);
     }
@@ -131,7 +144,7 @@ function frame(nowMs) {
 
   if (debug && results) drawDebug(list);
   hud.textContent = `${fpsAvg.toFixed(0)} fps   particles ${fx.count}` + (debug ? '\n' + list.map(h =>
-    `${h.key}: ${h.beam ? 'BEAM' : h.fist ? 'FIST' : 'OPEN'}  dir ${h.dir ? [h.dir.x, h.dir.y, h.dir.z].map(v => v.toFixed(1)).join(',') : '-'}  speed ${(h.speed / h.size).toFixed(1)}  power ${h.power.toFixed(2)}  charge ${h.charge.toFixed(2)}`).join('\n') : '');
+    `${h.key}: ${h.pose.toUpperCase()}${h.lit ? ' (lit)' : ''}  bend ${h.flex.map(f => f.toFixed(0)).join('/')} thumb ${h.thumbFlex.toFixed(0)}  palmSide ${h.side.toFixed(1)}  dir ${h.dir ? [h.dir.x, h.dir.y, h.dir.z].map(v => v.toFixed(1)).join(',') : '-'}  speed ${(h.speed / h.size).toFixed(1)}  power ${h.power.toFixed(2)}  charge ${h.charge.toFixed(2)}`).join('\n') : '');
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

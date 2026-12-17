@@ -18,11 +18,12 @@ You see yourself big on screen, mirrored, with the effects drawn on top.
 1. Full-screen mirrored camera with hand points
 2. Recognise 5 poses and 3 motions reliably
 3. First effect: **Fire** (no microphone)
+   - Hold a fist 0.3 s to light the fire. It stays lit while the hand is open or a fist
    - Open hand: flame on the palm, always burning up. Fling the open hand: fire-bomb
-   - Fist: stronger flame. Hold the fist still ~0.5 s to charge, then punch: fireball
+   - Fist: the whole hand burns. Hold the fist still ~0.5 s to charge, then punch: fireball
      (uncharged punches = shadow boxing, nothing is thrown). Two fists hitting: blast
    - Snap (thumb touches a finger, then they fly apart): sparks that stay ~3 s
-   - All fingers straight: beam where the fingers point. Beam on your other hand's fire
+   - All 5 fingers straight (held 0.3 s): beam out of the palm, any 3D direction. Beam on your other hand's fire
      or on a fireball makes it stronger
    - Shaking your hand raises power for all effects
 4. Check speed on a mid-range phone and a laptop (target 30 fps)

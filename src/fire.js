@@ -95,8 +95,13 @@ export class Fx {
   launch(e, kind) {
     const z = cam.depth(e.size), P = cam.world(e.x, e.y, z), s = z / cam.f;
     let v = { x: e.vx * s, y: e.vy * s, z: -e.sizeRate * z * 1.2 };
-    const sp = Math.hypot(v.x, v.y, v.z) || 1, min = e.size * 12 * s;
-    const k = Math.max(1.3, min / sp);
+    let sp = Math.hypot(v.x, v.y, v.z) || 1;
+    // aim = hand motion mixed with where the hand points (knuckles / palm) in 3D
+    if (e.dir) {
+      const m = { x: v.x / sp + e.dir.x, y: v.y / sp + e.dir.y, z: v.z / sp + e.dir.z }, l = Math.hypot(m.x, m.y, m.z) || 1;
+      v = { x: m.x / l * sp, y: m.y / l * sp, z: m.z / l * sp };
+    }
+    const min = e.size * 12 * s, k = Math.max(1.3, min / sp);
     v = { x: v.x * k, y: v.y * k, z: v.z * k };
     this.proj.push({ ...P, v, rw: e.size * s * (kind === 'ball' ? 0.45 : 0.35) * Math.sqrt(e.power), power: e.power, kind, age: 0, z0: z });
   }
