@@ -20,36 +20,39 @@
 </head>
 <body>
 <h1>LostMage — pick models</h1>
-<p class="sub">Free low-poly models we could use. Tell me the number you like for each (e.g. "Goblin 1, Dragon 3"). Licences marked "check" still need checking before we ship.</p>
+<p class="sub">Chosen: Goblin 1, Orc 1, Dragon 1 (boss style), Vex 1. Pick the rest below (e.g. "Mage 1, Lumi 2"). CC-BY = free, but we must credit the author. "Not animated" models need animations added (Mixamo or code).</p>
 <div id="app"></div>
 <script>
 const C = (n, img, url, lic, anim) => ({ n, img, url, lic, anim });
+const Q = 'https://quaternius.com/assets/images/fullres/';
+const SF = id => 'https://sketchfab.com/3d-models/' + id;
 const DATA = [
-  ['Mage (you)', [
-    C('1. KayKit Mage', 'https://img.itch.zone/aW1hZ2UvMjE2OTQ0MC8yMzgwODI0Mi5wbmc=/original/pOhCr3.png', 'https://kaylousberg.itch.io/kaykit-adventurers', 'CC0', 'rigged + animated'),
-    C('2. Animated Wizard', 'https://static.poly.pizza/7e77cc7a-eff9-4ebd-90a6-7728c265b092.webp', 'https://poly.pizza/m/kttbFvCl2C', 'CC-BY (credit needed)', 'animated'),
-    C('3. Wizard', 'https://static.poly.pizza/3df4bc4f-54a7-43e4-a35d-35d05610d0eb.webp', 'https://poly.pizza/m/tabnmuxQBl', 'check', '?')]],
-  ['Goblin', [
-    C('1. Goblin', 'https://static.poly.pizza/54e0fd61-6898-4b17-b039-8fa656d02954.webp', 'https://poly.pizza/m/OdCOFSmEhl', 'CC0', 'animated'),
-    C('2. Ultimate Monsters pack', 'https://quaternius.com/assets/images/fullres/ultimatemonsters.jpg', 'https://quaternius.com/packs/ultimatemonsters.html', 'CC0', 'animated (50 monsters)'),
-    C('3. Simple Goblin', 'https://static.poly.pizza/2633d93c-498c-4de7-8691-941e85490a91.webp', 'https://poly.pizza/m/fBZ9BCVaeQp', 'check', '?')]],
-  ['Orc', [
-    C('1. Orc', 'https://static.poly.pizza/52a479b3-a635-4a23-92cb-6697eaa5eed5.webp', 'https://poly.pizza/m/5vO2YJsPEf', 'check (likely CC0)', '?'),
-    C('2. Orc Enemy', 'https://static.poly.pizza/3076c5f7-9bdf-4c27-8083-f280ee6cd64b.webp', 'https://poly.pizza/m/Q3z8ZX4kUy', 'check', '?'),
-    C('3. Dungeon Monsters kit', 'https://quaternius.com/assets/images/fullres/bestiarydungeonmonsterskit.jpg', 'https://quaternius.com/packs/bestiarydungeonmonsterskit.html', 'QAL (check)', 'rigged, not animated')]],
-  ['Dragon (final boss)', [
-    C('1. Dragon', 'https://static.poly.pizza/ae5b8510-1fa5-4d53-b943-a4f3b88fb629.webp', 'https://poly.pizza/m/3rUm1cN3yp', 'CC0', 'animated'),
-    C('2. Dragon', 'https://static.poly.pizza/9714f533-5d2d-4cfd-b8f1-c8dfff64a672.webp', 'https://poly.pizza/m/VBvzjFIYws', 'check', '?'),
-    C('3. Dragon Evolved', 'https://static.poly.pizza/90ed3740-d8c4-4910-88ce-ac2ed426022d.webp', 'https://poly.pizza/m/LlwD0QNUPj', 'check', '?')]],
-  ['Pets Vex & Lumi (small spirit-dragons: a dragon scaled down, recoloured purple / green, glowing)', [
-    C('1. Dragon', 'https://static.poly.pizza/ae5b8510-1fa5-4d53-b943-a4f3b88fb629.webp', 'https://poly.pizza/m/3rUm1cN3yp', 'CC0', 'animated'),
-    C('2. Dragon Evolved', 'https://static.poly.pizza/90ed3740-d8c4-4910-88ce-ac2ed426022d.webp', 'https://poly.pizza/m/LlwD0QNUPj', 'check', '?')]],
-  ['Friendly creature', [
-    C('1. Animated Animals pack', 'https://quaternius.com/assets/images/fullres/ultimateanimatedanimal.jpg', 'https://quaternius.com/packs/ultimateanimatedanimals.html', 'CC0', 'animated (12 animals)'),
-    C('2. Birb', 'https://static.poly.pizza/05dac745-bdd0-4169-9e64-f497ca21f69a.webp', 'https://poly.pizza/m/gZ2ExU9OAB', 'check', '?'),
-    C('3. Alpaking', 'https://static.poly.pizza/acb0f155-4a8a-4084-a2a8-9c17cbff7d21.webp', 'https://poly.pizza/m/AQ8zbFoDln', 'check', '?')]],
+  ['Mage — male & female (your model is Quaternius "Character Animated", CC0. These Quaternius packs are the same style, with men and women, so we can match it)', [
+    C('1. Ultimate Modular Characters', Q + 'modularcharacters.jpg', 'https://quaternius.com/packs/ultimatemodularcharacters.html', 'CC0', 'animated, male + female, swap parts'),
+    C('2. Ultimate Modular Women', Q + 'modularwomen.jpg', 'https://quaternius.com/packs/ultimatemodularwomen.html', 'CC0', 'animated'),
+    C('3. Animated Men', Q + 'animatedmen.jpg', 'https://quaternius.com/packs/animatedmen.html', 'CC0', 'animated'),
+    C('4. Animated Women', Q + 'animatedwomen.jpg', 'https://quaternius.com/packs/animatedwomen.html', 'CC0', 'animated')]],
+  ['Lumi (green healing pet)', [
+    C('1. Green Dragon', 'https://media.sketchfab.com/models/72f132a847c849f3b5f1c40bb2dcba7a/thumbnails/5efdff72a6a44c1eb31c49021ceecd3c/ae3d9f8382294ce28b802fb231b32026.jpeg', SF('72f132a847c849f3b5f1c40bb2dcba7a'), 'CC-BY', '6 animations'),
+    C('2. Baby Dragon', 'https://media.sketchfab.com/models/affb5ea883094f638592273fb8dd4559/thumbnails/7d7164aff80e4b39a18c277a8f593507/81184f01e82947e5abdac4d160236d6b.jpeg', SF('affb5ea883094f638592273fb8dd4559'), 'CC-BY', 'animated, low-poly'),
+    C('3. Baby Dragon RIKU', 'https://media.sketchfab.com/models/608f023dc57f46c89af93cb5a051b3f0/thumbnails/0be3bb7b4fa64358b921a9bd7a4ee678/c9ce435a24d64329a321217773f8e963.jpeg', SF('608f023dc57f46c89af93cb5a051b3f0'), 'CC-BY', 'animated'),
+    C('4. Baby dragon', 'https://media.sketchfab.com/models/8ebffa958b6247d09b0c40f33f03bbae/thumbnails/cfd8e1c57da441cf827dbe0de94ed8c6/3ee65ad995844b088b8d280e2d5f1370.jpeg', SF('8ebffa958b6247d09b0c40f33f03bbae'), 'CC-BY', 'not animated'),
+    C('5. Vex model, recoloured green', 'https://static.poly.pizza/ae5b8510-1fa5-4d53-b943-a4f3b88fb629.webp', 'https://poly.pizza/m/3rUm1cN3yp', 'CC0', 'animated (twin of Vex)')]],
+  ['Centaur (boss 1)', [
+    C('1. Centaur Blade', 'https://media.sketchfab.com/models/e169df650a5843d6a90ba1b3eca28a89/thumbnails/987b2f625fd843d5a7d91b5ca62efd43/f205625c7e31401aad43950836633f43.jpeg', SF('e169df650a5843d6a90ba1b3eca28a89'), 'CC-BY', 'not animated'),
+    C('2. Centaur', 'https://media.sketchfab.com/models/564621800fb24beaa6d49167034ae47c/thumbnails/c3f099094ad64fef95e9f9df0bfe2c62/15f1846de61e4ed0836d5eca5a35639f.jpeg', SF('564621800fb24beaa6d49167034ae47c'), 'CC-BY', 'not animated'),
+    C('3. Old Centaur (very detailed, heavy)', 'https://media.sketchfab.com/models/32ac80c233434e5e933e78585bc51ff7/thumbnails/8308dd6b1a6d40899bf49a38123d1d6c/2ab3d07e6bcf4c90bf4bab739240f0a6.jpeg', SF('32ac80c233434e5e933e78585bc51ff7'), 'CC-BY', 'not animated')]],
+  ['Hydra (boss 2)', [
+    C('1. Hydra', 'https://media.sketchfab.com/models/51a60b164e874bf891597d9c6c1941af/thumbnails/9662fe83fa26440c8747ab7a9fbf226b/2b9b71a98c7f46a581c54401ae137876.jpeg', SF('51a60b164e874bf891597d9c6c1941af'), 'CC-BY', 'not animated'),
+    C('2. Leonine Hydra', 'https://media.sketchfab.com/models/ed8960cc0e29410588d9663b38375af8/thumbnails/bfe8697acc534724a3ecbcc9e5e6ba20/4ff41693224d48b1b798287ecd83388e.jpeg', SF('ed8960cc0e29410588d9663b38375af8'), 'CC-BY', 'not animated'),
+    C('3. Hydra V1', 'https://media.sketchfab.com/models/a456b9628df645648fcc025a5cf487fa/thumbnails/cccbe987e3e84b41ba7ed3bbddba9c78/dbd6353a1d604827912c7baa2a16fd4b.jpeg', SF('a456b9628df645648fcc025a5cf487fa'), 'CC-BY', 'not animated'),
+    C('4. Hydra #SGP41', 'https://media.sketchfab.com/models/93e9d54392d34f45ab3bb9183c9e721e/thumbnails/8af0be146dc046088f0810e74e17b6e5/640x360.jpeg', SF('93e9d54392d34f45ab3bb9183c9e721e'), 'CC-BY', 'not animated')]],
+  ['Elf (friendly)', [
+    C('1. Elf Girl', 'https://media.sketchfab.com/models/52f2e84961b94760b7805c178890d644/thumbnails/c1d169b31e4d42899ddcc94e618a793d/337484937f124a698d2a7c9f3005d9a5.jpeg', SF('52f2e84961b94760b7805c178890d644'), 'CC-BY', 'not animated, light'),
+    C('2. Exotic elf', 'https://media.sketchfab.com/models/e7ae76aa97694fe2b8e9d08bc2d5ec56/thumbnails/17d2ae19c19c465eae323c73b2def88b/256x144.jpeg', SF('e7ae76aa97694fe2b8e9d08bc2d5ec56'), 'CC-BY', 'not animated, very light'),
+    C('3. Quaternius modular character + elf ears', Q + 'modularcharacters.jpg', 'https://quaternius.com/packs/ultimatemodularcharacters.html', 'CC0', 'animated, same style as mage')]],
 ];
-const NONE = ['Dwarf', 'Troll', 'Fairy', 'Centaur', 'Hydra'];
+const NONE = [];
 const app = document.getElementById('app');
 for (const [title, list] of DATA) {
   app.insertAdjacentHTML('beforeend', `<h2>${title}</h2><div class="row">${list.map(c => `
@@ -57,7 +60,7 @@ for (const [title, list] of DATA) {
     <div><b>${c.n}</b><br><span class="${c.lic.startsWith('CC0') ? 'ok' : 'warn'}">${c.lic}</span> · ${c.anim}<br>
     <a href="${c.url}" target="_blank" rel="noopener">open page</a></div></div>`).join('')}</div>`);
 }
-app.insertAdjacentHTML('beforeend', `<h2>No good free model found</h2><div class="none"><b>${NONE.join(', ')}</b><br>
+if (NONE.length) app.insertAdjacentHTML("beforeend", `<h2>No good free model found</h2><div class="none"><b>${NONE.join(', ')}</b><br>
   Options: build them from parts in code (e.g. centaur = human top + horse body, hydra = several snake necks on one body),
   make them in Blender, or use a free AI 3D model generator later.</div>`);
 </script>

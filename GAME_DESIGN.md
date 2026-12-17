@@ -10,7 +10,7 @@ You are a **lost wizard student**. An **old wizard** guides you: he appears from
 the left of the screen, says a line that fits the moment (kill, friendly creature, boss win,
 death), then disappears.
 
-Start: calibration. Old wizard: *"Stand straight, apprentice. Magic despises a slouch."*
+Start: the player picks Male or Female mage. Then calibration. Old wizard: *"Stand straight, apprentice. Magic despises a slouch."*
 The player sits straight for 3 s. Then he asks the player to choose a spell type; the player
 says its name into the microphone. **Fire** is the only type at first. Types can be changed later; all are always open.
 
@@ -55,7 +55,9 @@ until dead or in attack range.
 | Troll | very slow | ranged | huge, throws rocks |
 | Fairy | flies | ranged | magic bolts, dodges |
 
-**Friendly creature**: 1 kind (to design), stands at random places in all districts.
+**Friendly creature**: elves, standing at random places in all districts.
+
+**Size**: bosses are 8-9x the size of mobs and more detailed.
 
 **Bosses** (Elden Ring-style fights, but slower): big wind-ups, phase 2 at 50% HP, health bar at the bottom with name and title.
 - Centaur: phase 2 faster, adds spear throws.
@@ -91,10 +93,10 @@ No levels, skill only. Auto-save in the browser.
 - Graphics: always medium (no option)
 - Sound: always on, medium (use the computer's volume)
 - No colourblind mode
-- Languages: English, Spanish, Chinese, Korean, Hindi, German, French, Vietnamese, Russian, Arabic, Uzbek
+- Languages: English, Spanish, Chinese, Korean, Hindi, German, French, Vietnamese, Russian, Arabic, Uzbek, Japanese, Portuguese (Brazil), Indonesian. Start English only, translate at the end
   (voice commands and the old wizard's lines in each language; Arabic needs a right-to-left layout)
 - Pause: say "pause" or press the on-screen pause button
 - Difficulty: Normal only (for now)
 
 ## Open
-Friendly creature, art choices (from free CC0 model packs), camera preview in corner (yes/no).
+Art: goblin 1, orc 1, dragon 1 (boss style), Vex 1; options pending for mage (m/f), Lumi, centaur, hydra, elf. Camera preview in corner (yes/no).
