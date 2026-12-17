@@ -79,5 +79,9 @@ Voice: "come <pet>", "fly <pet>" (flies up and vanishes, so it takes no damage),
 ## Progress
 No levels, skill only. Auto-save in the browser.
 
+## Name and look
+- Name / domain: **LostMage**
+- Interface: clean white and soft
+
 ## Open
-Name, friendly creature, settings list, interface style, art choices.
+Friendly creature, settings list, art choices (from free CC0 model packs).

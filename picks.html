@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LostMage - pick models</title>
+<style>
+  body { margin: 0; padding: 32px; background: #f7f8fa; color: #222; font-family: system-ui, sans-serif; }
+  h1 { font-weight: 600; margin: 0 0 6px; }
+  p.sub { margin: 0 0 28px; color: #667; }
+  h2 { margin: 34px 0 12px; font-size: 20px; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .card { width: 230px; background: #fff; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.06); overflow: hidden; }
+  .card img { width: 100%; height: 190px; object-fit: contain; background: #eef1f5; display: block; }
+  .card div { padding: 10px 12px; font-size: 13px; line-height: 1.5; }
+  .card b { font-size: 15px; }
+  .ok { color: #1a8a4a; } .warn { color: #b7791f; }
+  .none { padding: 16px; background: #fff; border-radius: 14px; color: #667; max-width: 720px; }
+  a { color: #3b6fd6; }
+</style>
+</head>
+<body>
+<h1>LostMage — pick models</h1>
+<p class="sub">Free low-poly models we could use. Tell me the number you like for each (e.g. "Goblin 1, Dragon 3"). Licences marked "check" still need checking before we ship.</p>
+<div id="app"></div>
+<script>
+const C = (n, img, url, lic, anim) => ({ n, img, url, lic, anim });
+const DATA = [
+  ['Mage (you)', [
+    C('1. KayKit Mage', 'https://img.itch.zone/aW1hZ2UvMjE2OTQ0MC8yMzgwODI0Mi5wbmc=/original/pOhCr3.png', 'https://kaylousberg.itch.io/kaykit-adventurers', 'CC0', 'rigged + animated'),
+    C('2. Animated Wizard', 'https://static.poly.pizza/7e77cc7a-eff9-4ebd-90a6-7728c265b092.webp', 'https://poly.pizza/m/kttbFvCl2C', 'CC-BY (credit needed)', 'animated'),
+    C('3. Wizard', 'https://static.poly.pizza/3df4bc4f-54a7-43e4-a35d-35d05610d0eb.webp', 'https://poly.pizza/m/tabnmuxQBl', 'check', '?')]],
+  ['Goblin', [
+    C('1. Goblin', 'https://static.poly.pizza/54e0fd61-6898-4b17-b039-8fa656d02954.webp', 'https://poly.pizza/m/OdCOFSmEhl', 'CC0', 'animated'),
+    C('2. Ultimate Monsters pack', 'https://quaternius.com/assets/images/fullres/ultimatemonsters.jpg', 'https://quaternius.com/packs/ultimatemonsters.html', 'CC0', 'animated (50 monsters)'),
+    C('3. Simple Goblin', 'https://static.poly.pizza/2633d93c-498c-4de7-8691-941e85490a91.webp', 'https://poly.pizza/m/fBZ9BCVaeQp', 'check', '?')]],
+  ['Orc', [
+    C('1. Orc', 'https://static.poly.pizza/52a479b3-a635-4a23-92cb-6697eaa5eed5.webp', 'https://poly.pizza/m/5vO2YJsPEf', 'check (likely CC0)', '?'),
+    C('2. Orc Enemy', 'https://static.poly.pizza/3076c5f7-9bdf-4c27-8083-f280ee6cd64b.webp', 'https://poly.pizza/m/Q3z8ZX4kUy', 'check', '?'),
+    C('3. Dungeon Monsters kit', 'https://quaternius.com/assets/images/fullres/bestiarydungeonmonsterskit.jpg', 'https://quaternius.com/packs/bestiarydungeonmonsterskit.html', 'QAL (check)', 'rigged, not animated')]],
+  ['Dragon (final boss)', [
+    C('1. Dragon', 'https://static.poly.pizza/ae5b8510-1fa5-4d53-b943-a4f3b88fb629.webp', 'https://poly.pizza/m/3rUm1cN3yp', 'CC0', 'animated'),
+    C('2. Dragon', 'https://static.poly.pizza/9714f533-5d2d-4cfd-b8f1-c8dfff64a672.webp', 'https://poly.pizza/m/VBvzjFIYws', 'check', '?'),
+    C('3. Dragon Evolved', 'https://static.poly.pizza/90ed3740-d8c4-4910-88ce-ac2ed426022d.webp', 'https://poly.pizza/m/LlwD0QNUPj', 'check', '?')]],
+  ['Pets Vex & Lumi (small spirit-dragons: a dragon scaled down, recoloured purple / green, glowing)', [
+    C('1. Dragon', 'https://static.poly.pizza/ae5b8510-1fa5-4d53-b943-a4f3b88fb629.webp', 'https://poly.pizza/m/3rUm1cN3yp', 'CC0', 'animated'),
+    C('2. Dragon Evolved', 'https://static.poly.pizza/90ed3740-d8c4-4910-88ce-ac2ed426022d.webp', 'https://poly.pizza/m/LlwD0QNUPj', 'check', '?')]],
+  ['Friendly creature', [
+    C('1. Animated Animals pack', 'https://quaternius.com/assets/images/fullres/ultimateanimatedanimal.jpg', 'https://quaternius.com/packs/ultimateanimatedanimals.html', 'CC0', 'animated (12 animals)'),
+    C('2. Birb', 'https://static.poly.pizza/05dac745-bdd0-4169-9e64-f497ca21f69a.webp', 'https://poly.pizza/m/gZ2ExU9OAB', 'check', '?'),
+    C('3. Alpaking', 'https://static.poly.pizza/acb0f155-4a8a-4084-a2a8-9c17cbff7d21.webp', 'https://poly.pizza/m/AQ8zbFoDln', 'check', '?')]],
+];
+const NONE = ['Dwarf', 'Troll', 'Fairy', 'Centaur', 'Hydra'];
+const app = document.getElementById('app');
+for (const [title, list] of DATA) {
+  app.insertAdjacentHTML('beforeend', `<h2>${title}</h2><div class="row">${list.map(c => `
+    <div class="card"><img src="${c.img}" alt="${c.n}" loading="lazy">
+    <div><b>${c.n}</b><br><span class="${c.lic.startsWith('CC0') ? 'ok' : 'warn'}">${c.lic}</span> · ${c.anim}<br>
+    <a href="${c.url}" target="_blank" rel="noopener">open page</a></div></div>`).join('')}</div>`);
+}
+app.insertAdjacentHTML('beforeend', `<h2>No good free model found</h2><div class="none"><b>${NONE.join(', ')}</b><br>
+  Options: build them from parts in code (e.g. centaur = human top + horse body, hydra = several snake necks on one body),
+  make them in Blender, or use a free AI 3D model generator later.</div>`);
+</script>
+</body>
+</html>
