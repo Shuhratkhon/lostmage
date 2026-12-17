@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LostMage - model lab</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, sans-serif; background: #e9f0f7; }
+  .lbl { background: rgba(255,255,255,.9); color: #223; padding: 4px 10px; border-radius: 12px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.1); white-space: nowrap; }
+  #ui { position: fixed; left: 14px; top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+  #ui button { border: 0; border-radius: 18px; padding: 8px 14px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.1); cursor: pointer; font-size: 13px; }
+  #ui button.on { background: #3b6fd6; color: #fff; }
+  #tip { position: fixed; right: 14px; bottom: 12px; color: #567; font-size: 13px; }
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="ui"></div>
+<div id="tip">Drag to rotate · scroll to zoom · right-drag to move</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+const V3 = THREE.Vector3;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const labels = new CSS2DRenderer();
+labels.setSize(innerWidth, innerHeight);
+Object.assign(labels.domElement.style, { position: 'fixed', top: 0, left: 0, pointerEvents: 'none' });
+document.body.appendChild(labels.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xdfeaf5);
+scene.fog = new THREE.Fog(0xdfeaf5, 40, 90);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 5, 17);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 2.5, 0);
+controls.enableDamping = true;
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+});
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c9a0, 1.4));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+sun.position.set(8, 16, 10); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25 });
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshStandardMaterial({ color: 0xbfd9a8, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+function label(obj, text, y) {
+  const d = document.createElement('div'); d.className = 'lbl'; d.textContent = text;
+  const l = new CSS2DObject(d); l.position.set(0, y, 0); obj.add(l);
+}
+const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...o });
+const shadows = o => o.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+// smooth tube through points, thick at the start and thin at the end
+function taperTube(pts, r0, r1, tub = 48, rad = 14) {
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const geo = new THREE.TubeGeometry(curve, tub, 1, rad, false);
+  const pos = geo.attributes.position, c = new V3(), p = new V3();
+  for (let i = 0; i <= tub; i++) {
+    curve.getPointAt(i / tub, c);
+    const r = r0 + (r1 - r0) * (i / tub);
+    for (let j = 0; j <= rad; j++) { const k = i * (rad + 1) + j; p.fromBufferAttribute(pos, k).sub(c).multiplyScalar(r).add(c); pos.setXYZ(k, p.x, p.y, p.z); }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+const updaters = [], mixers = [], walkers = [];
+
+const loader = new GLTFLoader();
+const [mageG, vexG] = await Promise.all([loader.loadAsync('assets/models/mage.glb'), loader.loadAsync('assets/models/vex.glb')]);
+const clip = (g, n) => g.animations.find(a => a.name === n) || g.animations.find(a => a.name.endsWith('|' + n)) || g.animations[0];
+
+// ---------- people (mage + elves) from the CC0 base character ----------
+// colours by the model's material names
+function person(opts) {
+  const root = new THREE.Group();
+  const m = SkeletonUtils.clone(mageG.scene);
+  root.add(m);
+  const bone = n => m.getObjectByName(n);
+  m.updateMatrixWorld(true);
+  const head = bone('Head').getWorldPosition(new V3()), foot = bone('FootL').getWorldPosition(new V3());
+  m.scale.multiplyScalar((opts.height ?? 1.75) * 0.82 / (head.y - foot.y));
+  m.updateMatrixWorld(true);
+  m.position.y -= bone('FootL').getWorldPosition(new V3()).y - 0.07;
+  m.updateMatrixWorld(true);
+
+  m.traverse(o => {
+    if (!o.isMesh) return;
+    o.material = [].concat(o.material).map(mt => { const c = mt.clone(); const col = opts.colors?.[mt.name]; if (col !== undefined) c.color.set(col); return c; });
+    if (o.material.length === 1) o.material = o.material[0];
+  });
+
+  const H = bone('Head').getWorldPosition(new V3());
+  const hips = bone('Hips').getWorldPosition(new V3());
+  const s = (head.y - foot.y) > 0 ? 1 : 1;
+  const at = (boneName, mesh, pos, rot) => { mesh.position.copy(pos); if (rot) mesh.rotation.set(...rot); root.add(mesh); root.updateMatrixWorld(true); bone(boneName).attach(mesh); shadows(mesh); };
+
+  // robe: open cone from the waist down
+  if (opts.robe) {
+    const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.33, opts.robeLen ?? 0.72, 24, 1, true), std(opts.robe, { side: THREE.DoubleSide }));
+    at('Hips', robe, new V3(hips.x, hips.y - (opts.robeLen ?? 0.72) / 2 + 0.06, hips.z));
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 8, 24), std(opts.belt ?? 0xe9c46a));
+    at('Hips', belt, new V3(hips.x, hips.y + 0.05, hips.z), [Math.PI / 2, 0, 0]);
+  }
+  // wizard hat
+  if (opts.hat) {
+    const hat = new THREE.Group();
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.03, 32), std(opts.hat));
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.75, 24), std(opts.hat));
+    cone.position.y = 0.38; cone.rotation.z = -0.14;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.275, 0.07, 24), std(opts.hatBand ?? 0xe9c46a));
+    band.position.y = 0.05;
+    hat.add(brim, cone, band);
+    at('Head', hat, new V3(H.x, H.y + (opts.hatY ?? 0.5), H.z));
+  }
+  // long hair (female)
+  if (opts.longHair) {
+    const hair = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.42, 6, 14), std(opts.colors?.Hair ?? 0x6b3e26));
+    hair.scale.set(1.3, 1, 0.55);
+    at('Head', hair, new V3(H.x, H.y + 0.1, H.z - 0.2));
+  }
+  // pointy elf ears
+  if (opts.ears) {
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.24, 8), std(opts.colors?.Skin ?? 0xe0b48c));
+      at('Head', ear, new V3(H.x + sx * 0.3, H.y + 0.26, H.z - 0.02), [0, 0, -sx * 1.1]);
+    }
+  }
+  // hood (ranger elf)
+  if (opts.hood) {
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.33, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), std(opts.hood, { side: THREE.DoubleSide }));
+    hood.scale.set(1.05, 1.1, 1.1);
+    at('Head', hood, new V3(H.x, H.y + 0.24, H.z - 0.05), [-0.4, 0, 0]);
+  }
+  // cape
+  if (opts.cape) {
+    const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.9, 1, 4), std(opts.cape, { side: THREE.DoubleSide }));
+    const t = bone('Torso').getWorldPosition(new V3());
+    at('Torso', cape, new V3(t.x, t.y - 0.25, t.z - 0.17), [0.12, 0, 0]);
+  }
+  shadows(m);
+  const mixer = new THREE.AnimationMixer(m);
+  const actions = { Idle: mixer.clipAction(clip(mageG, 'Idle')), Walk: mixer.clipAction(clip(mageG, 'Walk')), Run: mixer.clipAction(clip(mageG, 'Run')), Roll: mixer.clipAction(clip(mageG, 'Roll')) };
+  actions.Idle.play();
+  mixers.push(mixer);
+  root.userData.actions = actions;
+  walkers.push(root);
+  return root;
+}
+
+const P = (x, z, obj, text) => { obj.position.set(x, 0, z); label(obj, text, 2.5); scene.add(obj); return obj; };
+
+P(-5.5, 2, person({ robe: 0x2f4fa8, hat: 0x2f4fa8, hatBand: 0xe9c46a, colors: { Shirt: 0x2f4fa8, UnderShirt: 0xf2efe6, Pants: 0x24356b, Boots: 0x4a3426, Detail: 0xe9c46a, Hair: 0x3b2a1e, 'Material.006': 0x6b4a2f } }), 'Mage — male');
+P(-3.5, 2, person({ height: 1.68, robe: 0x7a3fa8, hat: 0x7a3fa8, hatBand: 0xf2c6e0, longHair: true, colors: { Shirt: 0x7a3fa8, UnderShirt: 0xf6eef8, Pants: 0x4b2a6b, Boots: 0x4a3426, Detail: 0xf2c6e0, Hair: 0x8a4b2a, 'Material.006': 0x6b4a2f } }), 'Mage — female');
+P(-1.2, 4.5, person({ ears: true, hood: 0x3f7a3a, cape: 0x3f7a3a, colors: { Shirt: 0x5c8a3c, UnderShirt: 0xd8c9a3, Pants: 0x5b4a33, Boots: 0x3e2f22, Detail: 0xc9a35a, Hair: 0xe8d9a0, Skin: 0xe8c39e } }), 'Elf A — ranger');
+P(0.8, 4.5, person({ height: 1.7, ears: true, longHair: true, robe: 0xeaf2e3, colors: { Shirt: 0xa7d3a6, UnderShirt: 0xf4f1e8, Pants: 0x8aa37a, Boots: 0xc9b38a, Detail: 0xd9b45a, Hair: 0xf1e7c6, Skin: 0xf0cfae } }), 'Elf B — traveller');
+P(2.8, 4.5, person({ height: 1.82, ears: true, longHair: true, robe: 0x2e5d4f, belt: 0xc0c0c0, colors: { Shirt: 0x2e5d4f, UnderShirt: 0xdfe6e0, Pants: 0x24463b, Boots: 0x2d2a26, Detail: 0xc0c0c0, Hair: 0xf3f3f3, Skin: 0xe6c3a2 } }), 'Elf C — elder');
+
+// ---------- Vex (CC0 dragon, purple) ----------
+{
+  const v = SkeletonUtils.clone(vexG.scene);
+  const g = new THREE.Group(); g.add(v);
+  v.scale.multiplyScalar(0.36);
+  v.traverse(o => { if (o.isMesh) { o.material = [].concat(o.material).map(mt => { const c = mt.clone(); c.color.lerp(new THREE.Color(0x8a4dff), 0.7); c.emissive = new THREE.Color(0x5a1fbf); c.emissiveIntensity = 0.35; return c; }); if (o.material.length === 1) o.material = o.material[0]; } });
+  shadows(v);
+  g.position.set(5, 1.6, 4);
+  const mixer = new THREE.AnimationMixer(v);
+  mixer.clipAction(clip(vexG, 'Flying_Idle')).play();
+  mixers.push(mixer);
+  const glow = new THREE.PointLight(0x9b5cff, 6, 3); g.add(glow);
+  label(g, 'Vex (CC0 dragon, purple)', 1.0);
+  scene.add(g);
+  updaters.push(t => { g.position.y = 1.8 + Math.sin(t * 2) * 0.12; });
+}
+
+// ---------- Lumi: green serpent spirit-dragon, built in code ----------
+{
+  const g = new THREE.Group();
+  const N = 26;
+  const body = std(0x46d68a, { emissive: 0x13804a, emissiveIntensity: 0.55, roughness: 0.35 });
+  const belly = std(0xd7f7c9, { emissive: 0x5fbf7a, emissiveIntensity: 0.3 });
+  const accent = std(0xf6f0b8, { emissive: 0xc9c47a, emissiveIntensity: 0.3 });
+  const segs = [];
+  // body = one smooth tapered tube (rebuilt each frame); segs only carry the back fins
+  for (let i = 0; i < N; i++) {
+    const r = 0.085 * (1 - i / N * 0.8) + 0.012;
+    const s = new THREE.Object3D();
+    if (i % 3 === 1 && i < N - 3) { const fin = new THREE.Mesh(new THREE.ConeGeometry(r * 0.45, r * 1.7, 6), accent); fin.position.y = r * 1.0; fin.rotation.x = -0.6; s.add(fin); }
+    segs.push(s); g.add(s);
+  }
+  const tube = new THREE.Mesh(new THREE.BufferGeometry(), body); g.add(tube);
+  // head
+  const headG = new THREE.Group();
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.11, 18, 14), body); skull.scale.set(1, 0.85, 1.25);
+  const snout = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 10), body); snout.scale.set(1, 0.7, 1.4); snout.position.set(0, -0.02, 0.12);
+  headG.add(skull, snout);
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff7b0 }));
+    eye.position.set(sx * 0.065, 0.035, 0.07); headG.add(eye);
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.16, 8), accent);
+    horn.position.set(sx * 0.05, 0.1, -0.06); horn.rotation.set(-0.9, 0, sx * 0.25); headG.add(horn);
+    const whisker = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.002, 0.22, 4), accent);
+    whisker.position.set(sx * 0.07, -0.03, 0.15); whisker.rotation.set(0.3, 0, sx * 1.2); headG.add(whisker);
+  }
+  g.add(headG);
+  // little wings
+  const wingShape = new THREE.Shape(); wingShape.moveTo(0, 0); wingShape.quadraticCurveTo(0.12, 0.18, 0.32, 0.14); wingShape.quadraticCurveTo(0.2, 0.05, 0.26, -0.02); wingShape.quadraticCurveTo(0.12, 0.02, 0, 0);
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0x9ff0b8, emissive: 0x2fbf6a, emissiveIntensity: 0.6, transparent: true, opacity: 0.75, side: THREE.DoubleSide });
+  const wings = [-1, 1].map(sx => { const w = new THREE.Mesh(new THREE.ShapeGeometry(wingShape), wingMat); w.scale.x = sx; segs[4].add(w); return w; });
+  const glow = new THREE.PointLight(0x5cff9a, 6, 3); g.add(glow);
+  shadows(g);
+  g.position.set(7.2, -1.6, 4); g.scale.setScalar(2);
+  label(g, 'Lumi (made in code)', 2.3);
+  scene.add(g);
+  const pts = segs.map(() => new V3());
+  updaters.push(t => {
+    for (let i = 0; i < N; i++) {
+      const k = i * 0.42;
+      pts[i].set(Math.sin(t * 1.8 - k) * 0.28, 1.7 + Math.sin(t * 1.2 - k * 0.7) * 0.18, -i * 0.075 + Math.cos(t * 0.9 - k) * 0.05);
+      segs[i].position.copy(pts[i]);
+      if (i) segs[i].lookAt(g.localToWorld(pts[i - 1].clone()));
+    }
+    tube.geometry.dispose();
+    tube.geometry = taperTube(pts, 0.095, 0.012, 60, 12);
+    headG.position.copy(pts[0]).add(new V3(0, 0.03, 0.08));
+    headG.lookAt(g.localToWorld(pts[0].clone().multiplyScalar(2).sub(pts[1]).add(new V3(0, 0, 0.1))));
+    wings.forEach((w, j) => { w.rotation.y = (j ? -1 : 1) * (0.3 + Math.sin(t * 9) * 0.5); });
+    glow.position.copy(pts[3]);
+  });
+}
+
+// ---------- Hydra: original blue water beast, built in code (boss size) ----------
+{
+  const g = new THREE.Group();
+  const skin = std(0x1f4f8f, { roughness: 0.55, metalness: 0.1 });
+  const dark = std(0x13294d, { roughness: 0.6 });
+  const pale = std(0x8fc3e6, { roughness: 0.5 });
+  const spikeM = std(0xcfe6f5, { roughness: 0.4 });
+  const eyeM = new THREE.MeshBasicMaterial({ color: 0x7ff6ff });
+  // lake
+  const lake = new THREE.Mesh(new THREE.CircleGeometry(13, 64), new THREE.MeshStandardMaterial({ color: 0x5fa8d8, transparent: true, opacity: 0.78, roughness: 0.15, metalness: 0.2 }));
+  lake.rotation.x = -Math.PI / 2; lake.position.y = 0.6; g.add(lake);
+  // body rising out of the water
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(3, 32, 24), skin); torso.scale.set(1.15, 0.85, 1.3); torso.position.y = 1.2; g.add(torso);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(2.2, 24, 18), pale); chest.scale.set(1, 0.9, 0.6); chest.position.set(0, 1.6, 2); g.add(chest);
+  for (let i = 0; i < 9; i++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.1 - i * 0.05, 8), spikeM); sp.position.set(0, 3.6 - i * 0.12, 1.2 - i * 0.7); sp.rotation.x = -0.6; g.add(sp); }
+  // tail
+  for (let i = 0; i < 10; i++) { const r = 1.2 - i * 0.1; const s = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), skin); s.position.set(Math.sin(i * 0.5) * 1.2, 0.8 - i * 0.05, -3.6 - i * 0.9); g.add(s); }
+  // bat-like wings
+  const ws = new THREE.Shape();
+  ws.moveTo(0, 0); ws.lineTo(2.5, 3.2); ws.lineTo(6.5, 4.2); ws.lineTo(8.5, 2.4);
+  ws.quadraticCurveTo(7.2, 1.6, 7.4, 0.4); ws.quadraticCurveTo(6, 0.2, 5.6, -0.8); ws.quadraticCurveTo(4.4, -0.4, 3.6, -1.6); ws.quadraticCurveTo(1.8, -0.8, 0, 0);
+  const memb = new THREE.MeshStandardMaterial({ color: 0x2a5e9e, emissive: 0x0b2a55, emissiveIntensity: 0.4, transparent: true, opacity: 0.88, side: THREE.DoubleSide, roughness: 0.7 });
+  const wings = [-1, 1].map(sx => {
+    const pivot = new THREE.Group(); pivot.position.set(sx * 2.2, 3, -0.4);
+    const w = new THREE.Mesh(new THREE.ShapeGeometry(ws, 24), memb); w.scale.x = sx; w.rotation.x = -0.2;
+    for (const [x, y] of [[2.5, 3.2], [6.5, 4.2], [8.5, 2.4], [5.6, -0.8]]) {
+      const len = Math.hypot(x, y), bone = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, len, 6), dark);
+      bone.position.set(x / 2, y / 2, 0.02); bone.rotation.z = Math.atan2(y, x) - Math.PI / 2; w.add(bone);
+    }
+    pivot.add(w); g.add(pivot); return pivot;
+  });
+  // five necks with heads
+  const necks = [];
+  const NN = 5, SEG = 14;
+  for (let n = 0; n < NN; n++) {
+    const a = (n - (NN - 1) / 2) * 0.42;
+    const segs = [];
+    // segs carry the neck spikes; the neck itself is one smooth tube
+    for (let i = 0; i < SEG; i++) {
+      const r = 0.7 - i * 0.025;
+      const s = new THREE.Object3D();
+      if (i % 2 === 0 && i > 0) { const sp = new THREE.Mesh(new THREE.ConeGeometry(r * 0.32, r * 1.0, 6), spikeM); sp.position.y = r * 0.9; sp.rotation.x = -0.7; s.add(sp); }
+      segs.push(s); g.add(s);
+    }
+    const tube = new THREE.Mesh(new THREE.BufferGeometry(), skin); g.add(tube);
+    const head = new THREE.Group();
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.55, 18, 14), skin); skull.scale.set(1, 0.75, 1.5);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 1.1), dark); jaw.geometry.translate(0, 0, 0.5); jaw.position.set(0, -0.28, 0.05);
+    head.add(skull, jaw);
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), eyeM); eye.position.set(sx * 0.33, 0.15, 0.45); head.add(eye);
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.9, 8), spikeM); horn.position.set(sx * 0.3, 0.35, -0.45); horn.rotation.set(-1.1, 0, sx * 0.3); head.add(horn);
+    }
+    for (let k = 0; k < 4; k++) for (const sx of [-1, 1]) { const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.16, 5), spikeM); tooth.position.set(sx * 0.22, -0.2, 0.45 + k * 0.15); tooth.rotation.x = Math.PI; head.add(tooth); }
+    g.add(head);
+    necks.push({ a, segs, head, jaw, tube, ph: n * 1.3 });
+  }
+  shadows(g);
+  g.position.set(0, 0, -16);
+  label(g, 'Hydra (original, made in code)', 11);
+  scene.add(g);
+  updaters.push(t => {
+    for (const nk of necks) {
+      const pts = [];
+      for (let i = 0; i < SEG; i++) {
+        const u = i / (SEG - 1);
+        const sway = Math.sin(t * 0.9 + nk.ph + u * 2) * 0.6 * u;
+        pts.push(new V3(Math.sin(nk.a) * (1.2 + u * 4.2) + sway, 3.2 + Math.sin(u * Math.PI * 0.85) * 4.8 + u * 1.2 + Math.sin(t * 1.3 + nk.ph) * 0.3 * u, 1.6 + Math.cos(nk.a) * u * 3.6));
+      }
+      pts.forEach((p, i) => { nk.segs[i].position.copy(p); if (i) nk.segs[i].lookAt(g.localToWorld(pts[i - 1].clone())); });
+      nk.tube.geometry.dispose();
+      nk.tube.geometry = taperTube(pts, 0.75, 0.38, 40, 14);
+      nk.tube.castShadow = true;
+      const end = pts[SEG - 1], prev = pts[SEG - 2];
+      nk.head.position.copy(end).add(end.clone().sub(prev).normalize().multiplyScalar(0.5));
+      nk.head.lookAt(g.localToWorld(end.clone().add(new V3(Math.sin(nk.a) * 2, -1.2, 4))));
+      nk.jaw.rotation.x = 0.15 + Math.max(0, Math.sin(t * 1.7 + nk.ph)) * 0.45;
+    }
+    wings.forEach((w, j) => { w.rotation.z = (j ? 1 : -1) * (0.25 + Math.sin(t * 1.1) * 0.25); w.rotation.y = (j ? -1 : 1) * 0.5; });
+    g.children[1].position.y = 1.2 + Math.sin(t * 1.1) * 0.15;
+  });
+}
+
+// ---------- buttons ----------
+const ui = document.getElementById('ui');
+for (const name of ['Idle', 'Walk', 'Run', 'Roll']) {
+  const b = document.createElement('button'); b.textContent = 'People: ' + name; if (name === 'Idle') b.classList.add('on');
+  b.onclick = () => {
+    ui.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on');
+    for (const w of walkers) { const A = w.userData.actions; for (const a of Object.values(A)) a.fadeOut(0.2); A[name].reset().fadeIn(0.2).play(); }
+  };
+  ui.appendChild(b);
+}
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta(), t = clock.elapsedTime;
+  mixers.forEach(m => m.update(dt));
+  updaters.forEach(f => f(t));
+  controls.update();
+  renderer.render(scene, camera);
+  labels.render(scene, camera);
+});
+window.__ready = true; window.__scene = scene; window.__THREE = THREE; window.__cam = camera; window.__ctl = controls;
+</script>
+</body>
+</html>
