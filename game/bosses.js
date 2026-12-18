@@ -352,14 +352,15 @@ export function makeDragon(st) {
   const root = new THREE.Group(); root.add(d);
   const glow = new THREE.PointLight(0xff6a1a, 60, 25); glow.position.set(0, 6, 6); d.add(glow);
   // mouth: centre of the nose mesh, in the dragon's own space
-  let nose = null; model.traverse(o => { if (o.isMesh && o.material.name === 'Material.007') nose = o; });
-  nose.geometry.computeBoundingBox(); const noseC = nose.geometry.boundingBox.getCenter(new V3());
+  // mouth = the front-most vertex of the model (the snout tip), in the dragon group space
+  const noseC = new V3(0, 0, -1e9); d.updateMatrixWorld(true);
+  model.traverse(o => { if (!o.isMesh) return; const pa = o.geometry.attributes.position, v = new V3(); for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); d.worldToLocal(v); if (Math.abs(v.x) < 1 && v.z > noseC.z) noseC.copy(v); } });
   const dust = dustCloud(root, new V3(0, 0.6, 0), 5);
   const sm = { flapRate: 3.5, flapAmp: 0.5, phase: 0, lunge: 0, rear: 0, tilt: 0 };
   let fallY0 = 0, impact = -1, lastT = 0;
   return {
     obj: root, inner: d,
-    mouth: () => nose.localToWorld(noseC.clone()),
+    mouth: () => d.localToWorld(noseC.clone()),
     // ground = ground height under the dragon (used while it falls on death)
     tick(t, ground = 0) {
       const dt = Math.min(0.05, t - lastT || 0.016); lastT = t;

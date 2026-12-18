@@ -4,6 +4,7 @@ import { mixers, walkers, person, MALE, FEMALE, ELVES, MOBS, play } from './mode
 import { buildWorld, heightAt, groundAt, districtAt, drawMapImage, BOSSES, SPAWN, EDGE, WATER, SIZE } from './world.js';
 import { Tracker, sens } from './tracking.js';
 import { Fire, makeBeam } from './fx.js';
+import { setupEncounters } from './encounters.js';
 
 const V3 = THREE.Vector3;
 const $ = id => document.getElementById(id);
@@ -115,9 +116,17 @@ function hurtMob(m, dmg, t, from) {
     kills++; if (kills === 1 || Math.random() < 0.25) wizard(pick(LINES.kill));
     fire.burst(m.obj.position.clone().add(new V3(0, m.st.h * 0.5, 0)), 0.3, 30);
   } else {
-    m.stunT = t + 0.35; play(m.obj, 'Hit', 0.1, true);
-    if (from) { const push = m.obj.position.clone().sub(from).setY(0).normalize().multiplyScalar(0.6); m.obj.position.add(push); }
+    // flinch (not while it is mid-swing, so attacks never get cut off half way)
+    if (!(m.attackAt > t)) { m.stunT = t + 0.35; play(m.obj, 'Hit', 0.12, true); m.lockT = t + 0.35; }
+    // knock-back is a short slide that eases out, never a jump
+    if (from) m.kb = m.obj.position.clone().sub(from).setY(0).normalize().multiplyScalar(4.5 / Math.sqrt(m.st.h));
   }
+}
+// everything spells can hit: mobs + boss body parts. { c: centre, r: radius, hurt(dmg, t, from) }
+function targets() {
+  const out = [];
+  for (const m of mobs) if (m.state !== 'dead') out.push({ id: m, c: m.obj.position.clone().add(new V3(0, m.st.h * 0.5, 0)), r: Math.max(0.7, m.st.h * 0.38), hurt: (d, t, f) => hurtMob(m, d, t, f) });
+  return out.concat(enc.targets());
 }
 let kills = 0;
 
@@ -146,9 +155,8 @@ function handToWorld(d) {
 // auto-aim: the nearest living mob within a cone of the given direction
 function autoAim(from, dir, cone = 0.55, range = 50) {
   let best = null, bs = -1;
-  for (const m of mobs) {
-    if (m.state === 'dead') continue;
-    const c = m.obj.position.clone().add(new V3(0, m.st.h * 0.55, 0)), v = c.clone().sub(from), d = v.length();
+  for (const tg of targets()) {
+    const c = tg.c.clone(), v = c.clone().sub(from), d = v.length() - tg.r;
     if (d > range) continue;
     const a = v.normalize().dot(dir.clone().setY(dir.y * 0.3).normalize());
     const score = a - d / range * 0.3;
@@ -165,24 +173,32 @@ function cast(kind, side, dir, power, t) {
   d = autoAim(from, d);
   if (kind === 'fireball') proj.push({ kind, pos: from.clone(), vel: d.multiplyScalar(30), life: 2.5, power, r: 0.35 * Math.sqrt(power), core: coreMesh(0.22 * Math.sqrt(power)) });
   if (kind === 'bomb') { const v = d.clone().multiplyScalar(17); v.y += 5; proj.push({ kind, pos: from.clone(), vel: v, life: 3, power, r: 0.3, core: coreMesh(0.18) }); }
-  if (kind === 'sparks') { fire.sparks(chest(), 0.5, 80); for (const m of mobs) if (m.obj.position.distanceTo(player.pos) < 4) hurtMob(m, 14 * power, t, player.pos); }
+  if (kind === 'sparks') { fire.sparks(chest(), 0.5, 80); const done = new Set(); for (const tg of targets()) if (!done.has(tg.id) && tg.c.distanceTo(chest()) < 4 + tg.r) { done.add(tg.id); tg.hurt(14 * power, t, player.pos); } }
   player.lockT = t + 0.45; play(player.obj, 'Attack', 0.08, true);
   if (!save.seen.firstCast) { save.seen.firstCast = true; store(); }
 }
 function explode(pos, power, t) {
   fire.burst(pos, 0.5 * power, 90);
-  for (const m of mobs) { const c = m.obj.position.clone().add(new V3(0, m.st.h * 0.5, 0)); const d = c.distanceTo(pos); if (d < 4.5 * Math.sqrt(power)) hurtMob(m, 45 * power * (1 - d / (5 * Math.sqrt(power))), t, pos); }
+  const done = new Set();
+  for (const tg of targets()) { if (done.has(tg.id)) continue; const d = Math.max(0, tg.c.distanceTo(pos) - tg.r); if (d < 4.5 * Math.sqrt(power)) done.add(tg.id); if (d < 4.5 * Math.sqrt(power)) tg.hurt(45 * power * (1 - d / (5 * Math.sqrt(power))), t, pos); }
   shake = Math.min(1, shake + 0.4);
 }
 let shake = 0;
 
 // ---------- player damage ----------
-function hurtPlayer(dmg, t) {
+// cont = damage over time (dragon breath): no flinch or flash every frame
+function hurtPlayer(dmg, t, src, cont) {
   if (player.dead || t - player.rollT < 0.6) return; // rolling dodges
-  player.hp -= dmg; player.lastHurt = t; shake = Math.min(1, shake + 0.25);
-  $('hurt').style.opacity = 0.5; setTimeout(() => ($('hurt').style.opacity = 0), 120);
-  if (player.hp <= 0) { player.hp = 0; player.dead = true; player.deadT = t; play(player.obj, 'Death', 0.15, true); wizard(pick(LINES.death)); }
-  else if (t > player.lockT) { play(player.obj, 'Hit', 0.1, true); player.lockT = t + 0.35; }
+  dmg = enc.absorb(dmg); // Lumi's shield takes it first
+  player.lastHurt = t;
+  if (dmg <= 0) return;
+  player.hp -= dmg;
+  if (!cont || t - (player.flashT ?? 0) > 0.4) {
+    player.flashT = t; shake = Math.min(1, shake + (cont ? 0.1 : 0.25));
+    $('hurt').style.opacity = 0.5; setTimeout(() => ($('hurt').style.opacity = 0), 120);
+  }
+  if (player.hp <= 0) { player.hp = 0; player.dead = true; player.deadT = t; play(player.obj, 'Death', 0.2, true); wizard(pick(LINES.death)); }
+  else if (t > player.lockT && !cont) { play(player.obj, 'Hit', 0.12, true); player.lockT = t + 0.35; }
 }
 
 // ---------- old wizard ----------
@@ -230,6 +246,7 @@ function startVoice() {
 function command(s) {
   $('heard').textContent = '"' + s.trim() + '"'; $('heard').classList.remove('show'); void $('heard').offsetWidth; $('heard').classList.add('show');
   if (onSpell && /\bfire\b|\bfier|\bfyre/.test(s)) { onSpell('fire'); return; }
+  if (phase === 'play' && enc.command(s, clock.elapsedTime)) return; // "come Vex", "attack Lumi", ...
   if (/\bmap\b/.test(s)) toggleMap();
   else if (/\bpause\b|\bstop\b/.test(s)) setPause(true);
   else if (/\bresume\b|\bcontinue\b|\bplay\b|\bunpause\b/.test(s)) setPause(false);
@@ -267,6 +284,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyP') setPause(!paused);
   if (e.code === 'KeyC') doRoll(t);
   if (e.code === 'Space') doJump();
+  enc.key(e.code, t);
 });
 addEventListener('keyup', e => keys.delete(e.code));
 
@@ -369,13 +387,16 @@ function drawHud() {
 
 // ---------- main loop ----------
 const clock = new THREE.Clock();
-let lastDistrict = null, saveT = 0, bossWarned = {};
+let lastDistrict = null, saveT = 0;
 const camPos = new V3(), camLook = new V3();
+let camBoss = 0;
 function placeCamera(dt, snap) {
-  const f = fwdOf(player.yaw), dist = save.settings.camDist, hgt = save.settings.camHeight;
+  // during a boss fight the camera eases back and up so the whole boss stays in view
+  camBoss += ((window.__game?.enc.busy() ? 1 : 0) - camBoss) * (1 - Math.exp(-dt * 1.5));
+  const f = fwdOf(player.yaw), dist = save.settings.camDist + camBoss * 9, hgt = save.settings.camHeight + camBoss * 4;
   const want = player.pos.clone().addScaledVector(f, -dist).add(new V3(0, hgt, 0));
   want.y = Math.max(want.y, groundAt(want.x, want.z) + 1.2);
-  const look = player.pos.clone().add(new V3(0, 1.5, 0)).addScaledVector(f, 2);
+  const look = player.pos.clone().add(new V3(0, 1.5 + camBoss * 5, 0)).addScaledVector(f, 2 + camBoss * 6);
   if (snap) { camPos.copy(want); camLook.copy(look); }
   camPos.lerp(want, 1 - Math.exp(-dt * 6)); camLook.lerp(look, 1 - Math.exp(-dt * 10));
   camera.position.copy(camPos);
@@ -386,6 +407,7 @@ player.pos.y = groundAt(player.pos.x, player.pos.z);
 placeCamera(0, true);
 
 function loop() {
+  requestAnimationFrame(loop); // first, so one bad frame never freezes the game
   const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime, nowMs = performance.now();
   const ctl = tracker ? tracker.update(nowMs) : { walk: 0, turn: 0, events: [] };
 
@@ -410,7 +432,6 @@ function loop() {
   for (const m of mobs) m.bar.quaternion.copy(camera.quaternion).premultiply(m.obj.quaternion.clone().invert());
   if (phase === 'play') { drawMini(); drawHud(); if (mapOpen) drawBig(); }
   renderer.render(scene, camera);
-  requestAnimationFrame(loop);
 }
 
 function step(dt, t, ctl) {
@@ -423,7 +444,14 @@ function step(dt, t, ctl) {
   if (ctl.roll) doRoll(t);
   if (player.dead) {
     walk = 0; turn = 0;
-    if (t - player.deadT > 3.5) { player.dead = false; player.hp = player.maxHp; player.pos.set(SPAWN.x, 0, SPAWN.z); player.yaw = Math.PI; play(player.obj, 'Idle'); placeCamera(0, true); }
+    if (t - player.deadT > 3.5) {
+      // died in a boss fight: back up 100 m outside its area (the boss resets); else at the start
+      const r = enc.respawnPoint();
+      player.dead = false; player.hp = player.maxHp; player.shield = 0;
+      if (r) { player.pos.set(r.pos.x, 0, r.pos.z); player.yaw = r.yaw; } else { player.pos.set(SPAWN.x, 0, SPAWN.z); player.yaw = Math.PI; }
+      player.pos.y = groundAt(player.pos.x, player.pos.z);
+      play(player.obj, 'Idle', 0.4); placeCamera(0, true);
+    }
   }
   player.yaw -= turn * 1.9 * dt;
   const rolling = t - player.rollT < 0.6;
@@ -468,16 +496,17 @@ function step(dt, t, ctl) {
     p.pos.addScaledVector(p.vel, dt);
     fire.flame(p.pos, p.r * (p.kind === 'bomb' ? 0.8 : 1), dt, 400); p.core.position.copy(p.pos); p.core.scale.setScalar(1 + Math.sin(t * 30) * 0.12);
     let hit = p.life <= 0 || p.pos.y < groundAt(p.pos.x, p.pos.z);
-    for (const m of mobs) { if (m.state === 'dead') continue; const c = m.obj.position.clone().add(new V3(0, m.st.h * 0.5, 0)); if (c.distanceTo(p.pos) < Math.max(0.7, m.st.h * 0.38) + p.r) { hit = true; if (p.kind === 'fireball') hurtMob(m, 30 * p.power, t, p.pos); break; } }
+    for (const tg of targets()) { if (tg.c.distanceTo(p.pos) < tg.r + p.r) { hit = true; if (p.kind === 'fireball') tg.hurt(30 * p.power, t, p.pos); break; } }
     if (hit) { if (p.kind === 'bomb') explode(p.pos, p.power, t); else fire.burst(p.pos, 0.25 * p.power, 40); scene.remove(p.core); proj.splice(i, 1); }
   }
   for (let i = foes.length - 1; i >= 0; i--) {
     const p = foes[i]; p.life -= dt;
     if (p.kind === 'rock') p.vel.y -= 14 * dt;
-    p.pos.addScaledVector(p.vel, dt); p.mesh.position.copy(p.pos); p.mesh.rotation.x += dt * 5;
+    p.pos.addScaledVector(p.vel, dt); p.mesh.position.copy(p.pos); if (p.spin) { p.mesh.rotation.x += p.spin.x * dt; p.mesh.rotation.y += p.spin.y * dt; p.mesh.rotation.z += p.spin.z * dt; } else p.mesh.rotation.x += dt * 5;
     if (p.kind === 'bolt') fire.flame(p.pos, 0.12, dt, 60, new THREE.Color(0xd06bff));
     let gone = p.life <= 0 || p.pos.y < groundAt(p.pos.x, p.pos.z) - 0.2;
     if (p.pos.distanceTo(chest()) < 0.9) { hurtPlayer(p.dmg, t); gone = true; }
+    for (const pet of Object.values(enc.pets)) if (pet.state === "here" && pet.pos.distanceTo(p.pos) < 0.7) { enc.petHit(pet, p.dmg, t); gone = true; }
     if (gone) { scene.remove(p.mesh); foes.splice(i, 1); }
   }
 
@@ -495,7 +524,8 @@ function step(dt, t, ctl) {
   for (const e of elves) { if (!e.met && e.obj.position.distanceTo(player.pos) < 7) { e.met = true; if (!save.seen.elf) { save.seen.elf = true; store(); wizard(LINES.elf); } } e.obj.lookAt(player.pos.x, e.obj.position.y, player.pos.z); }
   const dName = districtAt(player.pos.x, player.pos.z);
   if (dName !== lastDistrict) { if (lastDistrict !== null || true) banner(dName); if (!save.seen['d_' + dName]) { save.seen['d_' + dName] = true; store(); wizard(LINES[dName]); } lastDistrict = dName; }
-  for (const b of BOSSES) { const near = Math.hypot(player.pos.x - b.pos.x, player.pos.z - b.pos.z) < b.r + 6; if (near && !bossWarned[b.key]) { bossWarned[b.key] = true; wizard(LINES.boss); } if (!near && Math.hypot(player.pos.x - b.pos.x, player.pos.z - b.pos.z) > b.r + 40) bossWarned[b.key] = false; }
+  enc.step(dt, t);
+  for (const r of ripples) r.tick(dt);
 
   saveT += dt; if (saveT > 4 && !player.dead) { saveT = 0; save.x = player.pos.x; save.z = player.pos.z; save.yaw = player.yaw; store(); }
 }
@@ -505,13 +535,15 @@ function beamFrom(side, dir, power, dt, t) {
   beamOn = true;
   const from = fistPos(side);
   let d = handToWorld(dir); d = autoAim(from, d, 0.35, 35);
-  let len = 35;
-  for (const m of mobs) {
-    if (m.state === 'dead') continue;
-    const c = m.obj.position.clone().add(new V3(0, m.st.h * 0.5, 0)), v = c.clone().sub(from), along = v.dot(d);
-    if (along < 0 || along > len) continue;
-    if (v.clone().addScaledVector(d, -along).length() < Math.max(0.7, m.st.h * 0.38)) { len = along; hurtMob(m, 40 * power * dt, t, null); }
+  // the beam stops at the first thing it touches
+  let len = 35, first = null;
+  for (const tg of targets()) {
+    const v = tg.c.clone().sub(from), along = v.dot(d);
+    if (along < 0 || along > len + tg.r) continue;
+    const side = v.clone().addScaledVector(d, -along).length();
+    if (side < tg.r) { const a = Math.max(0, along - Math.sqrt(tg.r * tg.r - side * side)); if (a < len) { len = a; first = tg; } }
   }
+  if (first) first.hurt(40 * power * dt, t, null);
   beam.set(from, d, len, 0.22 * Math.sqrt(power), t);
   for (let k = 0; k < 6; k++) fire.flame(from.clone().addScaledVector(d, Math.random() * len), 0.25, dt, 30);
   fire.flame(from.clone().addScaledVector(d, len), 0.3, dt, 120);
@@ -519,10 +551,15 @@ function beamFrom(side, dir, power, dt, t) {
 
 function mobStep(m, dt, t) {
   const o = m.obj, st = m.st, p = o.position;
-  if (m.state === 'dead') { if (t - m.deadT > 2.2) p.y -= dt * 0.8; if (t - m.deadT > 4) despawn(m); return; }
+  const ease = r => 1 - Math.exp(-r * dt);
+  // death: the clip plays out, then the body sinks slowly into the ground
+  if (m.state === 'dead') { const k = Math.max(0, t - m.deadT - 2.2); p.y -= dt * 0.9 * Math.min(1, k * 2); if (t - m.deadT > 4.2) despawn(m); return; }
   const toP = player.pos.clone().sub(p).setY(0), d = toP.length();
   const ground = groundAt(p.x, p.z) + (st.fly ? st.fly + Math.sin(t * 2.5 + p.x) * 0.15 : 0);
-  if (t < m.stunT) { p.y = ground; return; }
+  m.v = m.v ?? 0;
+  // knock-back slide (eases out over ~0.3 s)
+  if (m.kb) { p.addScaledVector(m.kb, dt); m.kb.multiplyScalar(Math.exp(-9 * dt)); if (m.kb.lengthSq() < 0.01) m.kb = null; }
+  if (t < m.stunT) { m.v *= Math.exp(-10 * dt); p.y += (ground - p.y) * ease(12); return; }
   if (m.state === 'idle' && d < st.sight && !player.dead) { m.state = 'chase'; }
   if (m.state !== 'idle' && (player.dead || d > st.sight * 2 || p.distanceTo(m.home.clone().setY(p.y)) > 70)) { m.state = 'idle'; m.wander = m.home.clone(); }
   let speed = 0, face = null;
@@ -532,31 +569,39 @@ function mobStep(m, dt, t) {
   } else {
     face = toP.clone().normalize();
     const want = st.ranged ? st.range * 0.7 : st.range * 0.8;
-    if (d > want) speed = st.speed;
+    if (d > want) speed = st.speed * Math.min(1, (d - want) / 1.5 + 0.3); // slows as it arrives
     else if (st.ranged && d < want * 0.5) { speed = -st.speed * 0.6; }
-    if (st.kind === 'fairy' || m.kind === 'fairy') { face = face.clone(); p.addScaledVector(new V3(-face.z, 0, face.x), Math.sin(t * 1.3 + m.strafe * 5) * dt * 2.5); }
-    if (d < st.range && t > m.cdT) {
-      m.cdT = t + st.cd; m.attackAt = t + (st.ranged ? 0.45 : 0.4);
-      play(o, 'Attack', 0.1, true); m.lockT = t + 0.9;
+    if (m.kind === 'fairy') { m.side = (m.side ?? 0) + (Math.sin(t * 1.3 + m.strafe * 5) * 2.5 - (m.side ?? 0)) * ease(3); p.addScaledVector(new V3(-face.z, 0, face.x), m.side * dt); }
+    // attack: the hit lands on the swing's impact frame (about 45% into the clip), not when it starts
+    if (d < st.range && t > m.cdT && !(m.lockT > t)) {
+      const dur = o.userData.actions?.Attack?.getClip().duration ?? 1;
+      m.cdT = t + st.cd; m.attackAt = t + clamp(dur * 0.45, 0.35, 0.9);
+      play(o, 'Attack', 0.18, true); m.lockT = t + clamp(dur * 0.92, 0.6, 1.6);
     }
   }
   if (m.attackAt && t >= m.attackAt) {
     m.attackAt = 0;
     if (st.ranged === 'bolt') { const from = p.clone().add(new V3(0, st.h * 0.5, 0)); foes.push({ kind: 'bolt', pos: from, vel: chest().sub(from).normalize().multiplyScalar(13), life: 3, dmg: st.dmg, mesh: boltMesh() }); }
-    else if (st.ranged === 'rock') { const from = p.clone().add(new V3(0, st.h * 0.9, 0)), tgt = chest(), flat = tgt.clone().sub(from).setY(0), T = Math.max(0.6, flat.length() / 16); const vel = flat.divideScalar(T); vel.y = (tgt.y - from.y) / T + 0.5 * 14 * T; foes.push({ kind: 'rock', pos: from, vel, life: 4, dmg: st.dmg, mesh: rockMesh() }); }
+    else if (st.ranged === 'rock') { const from = p.clone().add(new V3(0, st.h * 0.9, 0)), tgt = chest(), flat = tgt.clone().sub(from).setY(0), T = Math.max(0.6, flat.length() / 16); const vel = flat.divideScalar(T); vel.y = (tgt.y - from.y) / T + 0.5 * 14 * T; foes.push({ kind: 'rock', pos: from, vel, life: 4, dmg: st.dmg, mesh: rockMesh(), spin: new V3(rand(-4, 4), rand(-4, 4), rand(-4, 4)) }); }
     else if (st.slam) { fire.sparks(p.clone().addScaledVector(toP.clone().normalize(), 1.5).setY(groundAt(p.x, p.z) + 0.2), 0.6, 30); if (d < st.slam) hurtPlayer(st.dmg, t); shake = Math.min(1, shake + 0.3); }
     else if (d < st.range + 0.6) hurtPlayer(st.dmg, t);
   }
-  if (speed !== 0 && face && !(m.lockT > t)) {
-    const nx = p.x + face.x * speed * dt, nz = p.z + face.z * speed * dt;
+  // speed eases up and down (no instant starts / stops); frozen during a swing
+  m.v += ((m.lockT > t ? 0 : speed) - m.v) * ease(m.lockT > t ? 10 : 5);
+  if (Math.abs(m.v) > 0.01) {
+    const dir = m.moveDir = (m.moveDir ?? fwdOf(o.rotation.y)).lerp(face ?? fwdOf(o.rotation.y), ease(6)).normalize();
+    const nx = p.x + dir.x * m.v * dt, nz = p.z + dir.z * m.v * dt;
     if (groundAt(nx, nz) > WATER - 0.3 || st.fly) { p.x = nx; p.z = nz; }
   }
-  // keep mobs off the player and from stacking on each other
-  { const v = p.clone().sub(player.pos).setY(0), l = v.length(), want = 0.5 + st.h * 0.3; if (l < want && l > 1e-3) p.addScaledVector(v.normalize(), want - l); }
-  for (const n of m.camp.mobs) { if (n === m || n.state === 'dead') continue; const v = p.clone().sub(n.obj.position).setY(0), l = v.length(), want = (st.h + n.st.h) * 0.3; if (l < want && l > 1e-3) p.addScaledVector(v.normalize(), (want - l) * 0.5); }
-  p.y = ground;
-  if (face) { const a = Math.atan2(face.x, face.z); let da = a - o.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); o.rotation.y += da * Math.min(1, dt * 8); }
-  if (!(m.lockT > t)) play(o, Math.abs(speed) > st.speed * 0.6 ? (st.speed > 3 ? 'Run' : 'Walk') : Math.abs(speed) > 0 ? 'Walk' : 'Idle');
+  // keep mobs off the player and from stacking on each other (soft push, not a snap)
+  { const v = p.clone().sub(player.pos).setY(0), l = v.length(), want = 0.5 + st.h * 0.3; if (l < want && l > 1e-3) p.addScaledVector(v.normalize(), (want - l) * ease(14)); }
+  for (const n of m.camp.mobs) { if (n === m || n.state === 'dead') continue; const v = p.clone().sub(n.obj.position).setY(0), l = v.length(), want = (st.h + n.st.h) * 0.3; if (l < want && l > 1e-3) p.addScaledVector(v.normalize(), (want - l) * 0.5 * ease(10)); }
+  p.y += (ground - p.y) * ease(st.fly ? 6 : 20);
+  if (face) { const a = Math.atan2(face.x, face.z); let da = a - o.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); o.rotation.y += da * ease(m.lockT > t ? 3 : 7); }
+  const sp = Math.abs(m.v);
+  if (!(m.lockT > t)) play(o, sp > st.speed * 0.6 ? (st.speed > 3 ? 'Run' : 'Walk') : sp > 0.25 ? 'Walk' : 'Idle', 0.3);
+  // match walk cycle speed to how fast it really moves (no foot sliding)
+  const cur = o.userData.cur; if (cur && !(m.lockT > t)) cur.timeScale = sp > 0.25 ? clamp(sp / (st.speed * (cur === o.userData.actions.Run ? 1 : 0.6)), 0.6, 1.4) : 1; else if (cur) cur.timeScale = 1;
 }
 const boltGeo = new THREE.SphereGeometry(0.18, 10, 8), boltMat = new THREE.MeshBasicMaterial({ color: 0xe9a8ff });
 const rockGeo = new THREE.DodecahedronGeometry(0.45, 0), rockMat = new THREE.MeshLambertMaterial({ color: 0x8d8a80, flatShading: true });
@@ -565,5 +610,27 @@ function coreMesh(r) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 
 function boltMesh() { const m = new THREE.Mesh(boltGeo, boltMat); scene.add(m); return m; }
 function rockMesh() { const m = new THREE.Mesh(rockGeo, rockMat); m.castShadow = true; scene.add(m); return m; }
 
+
+// ---------- water ripples (hydra dives, splashes) ----------
+const ripples = [];
+const ripGeo = new THREE.RingGeometry(0.85, 1, 48);
+function rippleAt(pos) {
+  const m = new THREE.Mesh(ripGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(pos.x, WATER + 0.05, pos.z); scene.add(m);
+  const r = { age: 0, tick(dt) { r.age += dt; const k = r.age / 1.8; m.scale.setScalar(1 + k * 7); m.material.opacity = 0.7 * (1 - k) * (1 - k); if (k >= 1) { scene.remove(m); m.material.dispose(); ripples.splice(ripples.indexOf(r), 1); } } };
+  ripples.push(r);
+}
+
+// ---------- bosses + pets ----------
+const enc = setupEncounters({
+  scene, fire, player, save, store, fwdOf, chest, targets, hurtPlayer, wizard, banner, toast, rippleAt,
+  shake: k => (shake = Math.min(1, shake + k)), now: () => clock.elapsedTime,
+});
 requestAnimationFrame(loop);
-window.__game = { player, mobs, camps, save, scene, camera, setPhase: p => (phase = p) };
+// test hook: run the game forward by `sec` seconds at 30 fps (works even when the tab is in the background)
+function sim(sec, ctl = { walk: 0, turn: 0, events: [] }) {
+  const dt = 1 / 30;
+  for (let i = 0; i < sec * 30; i++) { clock.elapsedTime += dt; step(dt, clock.elapsedTime, ctl); mixers.forEach(m => m.update(dt)); fire.update(dt); player.obj.position.copy(player.pos); player.obj.rotation.y = player.yaw; placeCamera(dt, false); }
+  renderer.render(scene, camera);
+}
+window.__game = { player, mobs, camps, save, scene, camera, enc, setPhase: p => (phase = p), clock, sim, keys };

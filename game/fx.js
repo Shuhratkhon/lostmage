@@ -56,14 +56,14 @@ export class Fire {
       this.life[i] -= dt; if (this.life[i] <= 0) continue;
       const k = this.kind[i];
       if (k === 1) v[i * 3 + 1] -= 6 * dt; // sparks fall
-      const drag = k === 2 ? 0.9 : 0.97;
+      const drag = k === 2 ? 0.9 : k === 4 ? 0.995 : 0.97; // 4 = breath fire: keeps its speed
       for (let a = 0; a < 3; a++) { v[i * 3 + a] *= Math.pow(drag, dt * 60); p[i * 3 + a] += v[i * 3 + a] * dt; }
       // keep alive particle at slot j
       if (j !== i) { p.copyWithin(j * 3, i * 3, i * 3 + 3); v.copyWithin(j * 3, i * 3, i * 3 + 3); this.col.copyWithin(j * 3, i * 3, i * 3 + 3); this.life[j] = this.life[i]; this.max[j] = this.max[i]; this.size[j] = this.size[i]; this.kind[j] = k; }
       const t = 1 - this.life[j] / this.max[j]; // 0 new -> 1 dead
       ap[j * 3] = p[j * 3]; ap[j * 3 + 1] = p[j * 3 + 1]; ap[j * 3 + 2] = p[j * 3 + 2];
       let r, g, b, al, s = this.size[j];
-      if (k === 0) { r = 1; g = 0.78 - t * 0.6; b = 0.25 - t * 0.25; al = 0.95 * (1 - t * t); s *= 1 - t * 0.4; }
+      if (k === 0 || k === 4) { r = 1; g = 0.78 - t * 0.6; b = 0.25 - t * 0.25; al = 0.95 * (1 - t * t); s *= 1 - t * 0.4; }
       else if (k === 1) { r = 1; g = 0.85; b = 0.4; al = 1 - t * t; }
       else if (k === 2) { r = g = b = 0.12; al = 0.5 * (1 - t); s *= 1 + t * 2; }
       else { r = this.col[j * 3]; g = this.col[j * 3 + 1]; b = this.col[j * 3 + 2]; al = 1 - t; s *= 1 - t * 0.5; }
