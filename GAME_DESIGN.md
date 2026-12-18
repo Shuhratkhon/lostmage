@@ -47,13 +47,16 @@ Cooldowns only, not shown. Casting during cooldown shows a small "On cooldown" a
 ## Creatures
 **Enemy mobs**: come in groups at random places, respawn after a while, no drops. They walk toward the player once they see them,
 until dead or in attack range.
-| Mob | Speed | Range | Notes |
-|---|---|---|---|
-| Goblin | fast | melee | weak, comes in big groups |
-| Dwarf | slow | melee | tanky, axe |
-| Orc | medium | melee | heavy hits |
-| Troll | very slow | ranged | huge, throws rocks |
-| Fairy | flies | ranged | magic bolts, dodges |
+| Mob | District | Speed | Range | Notes |
+|---|---|---|---|---|
+| Goblin | Swamps | fast | melee | weak, comes in big groups |
+| Dwarf | Mountains | slow | melee | tanky, axe |
+| Orc | Valleys | medium | melee | heavy hits |
+| Troll | Valleys | very slow | ranged | huge, throws rocks |
+| Fairy | Swamps | flies | ranged | magic bolts, dodges; same size as a goblin |
+| Stone golem | Mountains | slow | melee | rock body, ground slam |
+
+Each district has its own 2 mobs. (The district called Fields above is now called Valleys.)
 
 **Friendly creature**: elves, standing at random places in all districts.
 
