@@ -3,36 +3,175 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zagical - Fire</title>
+<title>LostMage</title>
+<meta name="description" content="A 3D spell-casting game you play with your body: your webcam moves the mage, your hands cast fire.">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; color: #fff; }
-  #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-  #cam { display: none; }
-  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(#2a0d00, #000 70%); }
-  #start h1 { margin: 0; font-size: 56px; letter-spacing: 2px; color: #ffb347; text-shadow: 0 0 24px #ff5a00; }
-  #start p { margin: 0; opacity: .8; max-width: 420px; text-align: center; line-height: 1.5; }
-  #go { font-size: 20px; padding: 14px 34px; border: 0; border-radius: 40px; background: linear-gradient(#ffb347, #ff5a00); color: #200; font-weight: 700; cursor: pointer; }
-  #go:disabled { opacity: .6; cursor: wait; }
-  #hud { position: fixed; left: 12px; top: 10px; font: 13px/1.5 monospace; text-shadow: 0 0 4px #000; pointer-events: none; white-space: pre; }
-  #help { position: fixed; right: 12px; bottom: 10px; font-size: 13px; line-height: 1.6; text-align: right; opacity: .75; text-shadow: 0 0 4px #000; pointer-events: none; }
+  :root { --ink: #24324a; --soft: #6b7a90; --blue: #3b6fd6; --card: rgba(255,255,255,.92); --shadow: 0 8px 30px rgba(30,50,90,.15); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: #dcefff; }
+  #game canvas { display: block; }
+  button { font: inherit; cursor: pointer; }
+  [hidden] { display: none !important; }
+  .card { background: var(--card); border-radius: 22px; box-shadow: var(--shadow); backdrop-filter: blur(8px); }
+  .btn { border: 0; border-radius: 999px; padding: 14px 34px; background: var(--blue); color: #fff; font-weight: 700; font-size: 17px; box-shadow: 0 6px 18px rgba(59,111,214,.35); }
+  .btn:disabled { opacity: .6; cursor: wait; }
+  .link { border: 0; background: none; color: var(--soft); text-decoration: underline; font-size: 14px; }
+
+  /* menu */
+  #menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: flex-start; padding-left: 7vw; background: linear-gradient(90deg, rgba(255,255,255,.75), rgba(255,255,255,0) 60%); }
+  #menu .inner { width: min(440px, 90vw); }
+  #menu h1 { font-size: 64px; margin: 0 0 4px; letter-spacing: -1px; font-weight: 800; }
+  #menu h1 span { color: var(--blue); }
+  #menu .tag { color: var(--soft); margin: 0 0 26px; line-height: 1.5; font-size: 17px; }
+  .gpick { display: flex; gap: 12px; margin-bottom: 22px; }
+  .gcard { flex: 1; border: 2px solid transparent; border-radius: 16px; padding: 14px; background: #fff; box-shadow: var(--shadow); text-align: left; }
+  .gcard b { display: block; font-size: 16px; } .gcard small { color: var(--soft); }
+  .gcard.on { border-color: var(--blue); }
+  .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .note { color: var(--soft); font-size: 13px; margin-top: 18px; line-height: 1.5; }
+  #startErr { color: #c0392b; font-size: 14px; margin-top: 10px; }
+
+  /* calibration + spell pick */
+  .center { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 26px 30px; text-align: center; width: min(420px, 92vw); }
+  .center h2 { margin: 0 0 6px; font-size: 22px; } .center p { margin: 6px 0 0; color: var(--soft); }
+  #calibCam { width: 320px; height: 180px; border-radius: 14px; background: #eef3f9; margin: 14px auto 6px; display: block; }
+  #calibRing { --p: 0; width: 64px; height: 64px; border-radius: 50%; margin: 8px auto 0; background: conic-gradient(var(--blue) calc(var(--p) * 360deg), #e5ebf3 0); display: grid; place-items: center; }
+  #calibRing::after { content: ""; width: 48px; height: 48px; border-radius: 50%; background: #fff; }
+  .spells { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
+  #fireCard { border: 0; border-radius: 18px; padding: 18px 26px; background: linear-gradient(#ffcf8a, #ff7a2a); color: #3a1300; font-weight: 800; font-size: 18px; box-shadow: 0 8px 20px rgba(255,122,42,.35); }
+  #fireCard small { display: block; font-weight: 600; font-size: 12px; opacity: .8; }
+
+  /* HUD */
+  #hud .tl { position: fixed; left: 14px; top: 14px; display: flex; gap: 8px; }
+  .round { width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--card); box-shadow: var(--shadow); font-size: 15px; color: var(--ink); }
+  #miniWrap { position: fixed; right: 16px; top: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  #mini { width: 180px; height: 180px; border-radius: 50%; box-shadow: var(--shadow); }
+  #progress { display: flex; align-items: center; gap: 0; padding: 6px 12px; }
+  .ms { width: 14px; height: 14px; border-radius: 50%; background: #e1e7ef; border: 2px solid #fff; box-shadow: 0 0 0 1px #c9d3e0; position: relative; }
+  .ms.done { background: var(--blue); }
+  .ms::after { content: attr(data-n); position: absolute; top: 16px; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--soft); white-space: nowrap; }
+  .bar { width: 34px; height: 3px; background: #d9e1ec; }
+  #hpBox { position: fixed; right: 16px; bottom: 16px; width: 260px; padding: 12px 14px; }
+  #hpBox .lbl { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--soft); margin-bottom: 6px; }
+  .hp { height: 12px; border-radius: 8px; background: #eef1f6; overflow: hidden; }
+  #hpFill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff6a5a, #ff8f6a); border-radius: 8px; transition: width .15s; }
+  #preview { position: fixed; left: 14px; bottom: 16px; width: 192px; height: 108px; border-radius: 12px; box-shadow: var(--shadow); background: #000; }
+  #keysHelp { position: fixed; left: 14px; bottom: 16px; padding: 10px 14px; font-size: 12px; line-height: 1.6; color: var(--soft); }
+  #keysHelp b { color: var(--ink); }
+
+  /* wizard */
+  #wizard { position: fixed; left: 18px; top: 34%; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; opacity: 0; transform: translateX(-60px); filter: blur(6px); }
+  #wizard.in { animation: windIn .7s ease-out forwards; }
+  #wizard.out { animation: windOut .7s ease-in forwards; }
+  @keyframes windIn { 0% { opacity: 0; transform: translateX(-80px) skewX(12deg); filter: blur(8px); } 100% { opacity: 1; transform: none; filter: none; } }
+  @keyframes windOut { 0% { opacity: 1; transform: none; filter: none; } 100% { opacity: 0; transform: translateX(-80px) skewX(-12deg); filter: blur(8px); } }
+  #wizard svg { width: 92px; height: 112px; filter: drop-shadow(0 6px 12px rgba(30,50,90,.25)); }
+  #wizText { max-width: 300px; padding: 12px 16px; font-size: 15px; line-height: 1.45; border-radius: 18px 18px 18px 4px; margin-bottom: 40px; }
+  .gust { position: absolute; left: -30px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.9); opacity: 0; }
+  #wizard.in .gust { animation: gust .8s ease-out; } #wizard.out .gust { animation: gust .8s ease-in; }
+  @keyframes gust { 0% { opacity: 0; transform: translateX(-40px) scaleX(.3); } 40% { opacity: .9; } 100% { opacity: 0; transform: translateX(160px) scaleX(1); } }
+
+  #toast, #heard { position: fixed; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: rgba(36,50,74,.78); color: #fff; font-size: 14px; opacity: 0; pointer-events: none; }
+  #toast { bottom: 26px; } #heard { bottom: 64px; background: rgba(255,255,255,.85); color: var(--ink); font-style: italic; }
+  #toast.show, #heard.show { animation: fadeUp 1.8s ease forwards; }
+  @keyframes fadeUp { 0% { opacity: 0; transform: translate(-50%, 8px); } 12% { opacity: 1; transform: translate(-50%, 0); } 70% { opacity: 1; } 100% { opacity: 0; } }
+  #banner { position: fixed; left: 50%; top: 16%; transform: translateX(-50%); font-size: 42px; font-weight: 800; color: #fff; letter-spacing: 1px; text-shadow: 0 3px 18px rgba(20,40,70,.45); opacity: 0; pointer-events: none; }
+  #banner.show { animation: banner 3.2s ease forwards; }
+  @keyframes banner { 0% { opacity: 0; letter-spacing: 8px; } 20% { opacity: 1; letter-spacing: 2px; } 75% { opacity: 1; } 100% { opacity: 0; } }
+  #hurt { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 120px rgba(255,40,40,.8); opacity: 0; transition: opacity .3s; }
+
+  #bigmap { position: fixed; inset: 0; background: rgba(220,235,250,.6); display: grid; place-items: center; backdrop-filter: blur(3px); }
+  #bigmapCanvas { border-radius: 24px; box-shadow: var(--shadow); }
+  #pauseCard h2 { margin: 0 0 12px; }
+  #settings { position: fixed; left: 14px; top: 64px; width: 300px; padding: 18px 20px; }
+  #settings h3 { margin: 0 0 10px; font-size: 16px; }
+  #settings label { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--soft); margin: 8px 0; gap: 10px; }
+  #settings input[type=range] { width: 140px; }
+  #settings .row { margin-top: 12px; justify-content: space-between; }
+  .small { padding: 8px 16px; font-size: 14px; }
 </style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
 <body>
-<video id="cam" playsinline muted></video>
-<canvas id="stage"></canvas>
-<div id="hud"></div>
-<div id="help">
-  Hold a fist to light the fire · Open hand: flame · Fling: fire-bomb<br>
-  Fist: whole hand burns · Hold still, then punch: fireball<br>
-  Two fists together: blast · Snap: sparks<br>
-  All 5 fingers straight: beam from your palm · Shake: more power<br>
-  D: debug · F: flip beam direction · H: hide help
+<div id="game"></div>
+<video id="cam" playsinline muted hidden></video>
+
+<section id="menu">
+  <div class="inner">
+    <h1>Lost<span>Mage</span></h1>
+    <p class="tag">A wizard student, lost in a bright open world.<br>Your body moves the mage. Your hands cast fire. Your voice gives orders.</p>
+    <div class="gpick">
+      <button class="gcard" data-g="male"><b>Male mage</b><small>Battle-mage</small></button>
+      <button class="gcard" data-g="female"><b>Female mage</b><small>Robed sorceress</small></button>
+    </div>
+    <div class="row">
+      <button id="startBtn" class="btn" disabled>Loading world...</button>
+      <button id="kbBtn" class="link" disabled>Explore with keyboard</button>
+    </div>
+    <div id="startErr"></div>
+    <p class="note">Needs a webcam and a microphone, on a desktop. Sit at your desk with your head and shoulders in view.<br>
+      The camera video stays on your device. Voice commands use your browser's speech recognition.</p>
+  </div>
+</section>
+
+<section id="calib" class="center card" hidden>
+  <h2>Calibration</h2>
+  <canvas id="calibCam" width="320" height="180"></canvas>
+  <div id="calibRing"></div>
+  <p id="calibMsg">Sit up straight and look at the screen</p>
+</section>
+
+<section id="spellPick" class="center card" hidden>
+  <h2>Choose your magic</h2>
+  <p>Say its name out loud.</p>
+  <div class="spells"><button id="fireCard">Fire<small>say "Fire"</small></button></div>
+  <p id="spellFallback" hidden>Voice is not supported in this browser: click the card. (Chrome or Edge recommended.)</p>
+</section>
+
+<div id="hud" hidden>
+  <div class="tl"><button id="pauseBtn" class="round" title="Pause (say &quot;pause&quot;)">❚❚</button><button id="gearBtn" class="round" title="Settings">⚙</button></div>
+  <div id="miniWrap">
+    <canvas id="mini" width="180" height="180"></canvas>
+    <div id="progress" class="card"><div class="ms" data-n="Centaur"></div><div class="bar"></div><div class="ms" data-n="Hydra"></div><div class="bar"></div><div class="ms" data-n="Dragon"></div></div>
+  </div>
+  <div id="hpBox" class="card"><div class="lbl"><span>HEALTH</span><span id="hpText">100</span></div><div class="hp"><div id="hpFill"></div></div></div>
+  <canvas id="preview" width="192" height="108" hidden></canvas>
+  <div id="keysHelp" class="card" hidden><b>Keyboard</b><br>W walk · Shift+W run · A/D turn<br>Space jump · C roll<br>F fireball · G fire-bomb · hold B beam · V sparks<br>M map · P pause</div>
 </div>
-<div id="start">
-  <h1>ZAGICAL</h1>
-  <p>Fire. Turn on your camera and use your hands.<br>The video stays on your device.</p>
-  <button id="go">Start camera</button>
+
+<div id="wizard">
+  <div class="gust" style="top:30px;width:120px"></div><div class="gust" style="top:60px;width:90px;animation-delay:.1s"></div><div class="gust" style="top:88px;width:140px;animation-delay:.05s"></div>
+  <svg viewBox="0 0 92 112" aria-hidden="true">
+    <path d="M14 110 Q16 70 46 62 Q76 70 78 110 Z" fill="#5a4a8a"/>
+    <path d="M30 110 L46 70 L62 110 Z" fill="#6c5aa6"/>
+    <circle cx="46" cy="44" r="17" fill="#f2d2b4"/>
+    <path d="M28 46 Q30 88 46 96 Q62 88 64 46 Q58 60 46 58 Q34 60 28 46 Z" fill="#f4f4f6"/>
+    <path d="M38 50 Q46 46 54 50 Q50 54 46 52 Q42 54 38 50 Z" fill="#e7e7ec"/>
+    <path d="M30 36 Q36 30 42 35" stroke="#ddd" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M50 35 Q56 30 62 36" stroke="#ddd" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <circle cx="39" cy="41" r="2.2" fill="#2a2a3a"/><circle cx="53" cy="41" r="2.2" fill="#2a2a3a"/>
+    <path d="M24 30 Q46 22 68 30 L60 26 Q50 -6 34 4 Q42 10 40 26 Z" fill="#3f3470"/>
+    <path d="M22 31 Q46 22 70 31 Q46 36 22 31 Z" fill="#4c3f86"/>
+    <circle cx="35" cy="5" r="3" fill="#ffd36b"/>
+  </svg>
+  <div id="wizText" class="card"></div>
 </div>
-<script type="module" src="src/main.js"></script>
+
+<div id="toast"></div><div id="heard"></div><div id="banner"></div><div id="hurt"></div>
+<div id="bigmap" hidden><canvas id="bigmapCanvas"></canvas></div>
+<section id="pauseCard" class="center card" hidden><h2>Paused</h2><p>Say "resume" or press the button.</p><br><button id="resumeBtn" class="btn small">Resume</button></section>
+<section id="settings" class="card" hidden>
+  <h3>Settings</h3>
+  <label>Walk / run sensitivity <input id="s_walk" type="range" min="0.5" max="2" step="0.05"></label>
+  <label>Turn sensitivity <input id="s_turn" type="range" min="0.5" max="2" step="0.05"></label>
+  <label>Jump sensitivity <input id="s_jump" type="range" min="0.5" max="2" step="0.05"></label>
+  <label>Roll sensitivity <input id="s_roll" type="range" min="0.5" max="2" step="0.05"></label>
+  <label>Dead zone <input id="s_dead" type="range" min="0.3" max="2.5" step="0.05"></label>
+  <label>Camera distance <input id="s_camDist" type="range" min="3" max="12" step="0.1"></label>
+  <label>Camera height <input id="s_camHeight" type="range" min="1" max="6" step="0.1"></label>
+  <label>Camera preview <input id="s_preview" type="checkbox"></label>
+  <div class="row"><button id="recal" class="btn small">Re-calibrate</button><button id="closeSettings" class="link">Close</button></div>
+</section>
+
+<script type="module" src="game/main.js"></script>
 </body>
 </html>
