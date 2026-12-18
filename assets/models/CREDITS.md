@@ -1,8 +1,11 @@
 # Model credits
 - mage.glb: "Character Animated" by Quaternius, CC0 (https://poly.pizza/m/DgOCW9ZCRJ)
-- vex.glb: "Dragon" by Quaternius, CC0 (https://poly.pizza/m/3rUm1cN3yp)
-- Lumi, Hydra, hats, robes, elf ears/hoods: made in code for this project
+- vex.glb: "Dragon Evolved" by Quaternius, CC0 (https://poly.pizza/m/LlwD0QNUPj)
+- lumi.glb: "Dragon Surveying" by Emmett "TawpShelf" Baber, CC-BY 3.0 (https://poly.pizza/m/esNK-8cq6mr). Recoloured green; wings added in code.
+- dragon_boss.glb: "Red Dragon" by Tomek Zamojski, CC-BY 3.0 (https://poly.pizza/m/5SgYrV6nhws). Wing flaps added in code.
 - goblin.glb: "Goblin" by Quaternius, CC0 (https://poly.pizza/m/OdCOFSmEhl)
 - orc.glb: "Orc" by Quaternius, CC0 (https://poly.pizza/m/5vO2YJsPEf)
-- Dwarf, troll, fairy, centaur: the CC0 mage base plus parts made in code
-- Dragon boss: the CC0 dragon, recoloured and scaled
+- fairy.glb: "Goleling" by Quaternius, CC0 (https://poly.pizza/m/71gomWolax)
+- golem.glb: "Giant" by Quaternius, CC0 (https://poly.pizza/m/BldaiPtyJa)
+- troll.glb: "Yeti" by Quaternius, CC0 (https://poly.pizza/m/ceRHrn8HHE), recoloured green
+- Dwarf, centaur, hydra, elves: the CC0 mage base plus parts made in code
