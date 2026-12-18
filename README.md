@@ -18,14 +18,16 @@ Use Chrome or Edge (voice commands use the browser's speech recognition).
 ## Controls (sitting at the desk)
 | Action | Body |
 |---|---|
-| Walk / run | rock your shoulders back and forth (faster = run) |
-| Turn | lean left / right |
+| Walk / run | rock your shoulders back and forth in a rhythm (3 swings to start, faster = run) |
+| Turn | hold your shoulders turned to one side, or lean left / right |
 | Jump | lift your body up |
 | Roll | lower your head, then come back up |
 | Fire | fist held 0.3 s lights it; hold still, then punch = fireball; open hand fling = fire-bomb; 5 straight fingers = beam; snap = sparks |
 | Voice | "map", "pause", "resume"; pets: "come Vex", "fly Vex" (sends it away safe), "attack Vex", "ultimate Vex" (same for Lumi) |
 
-"Explore with keyboard" on the start screen skips the camera: W walk, Shift+W run, A/D turn,
+While a hand is raised in view (casting), the body is ignored, so you never walk by accident.
+
+"Play with buttons" on the start screen skips the camera and shows on-screen buttons. Keys also work: W walk, Shift+W run, A/D turn,
 Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks, M map, P pause,
 1 / 2 call or send away Vex / Lumi, Z / X pet attack, Q / E pet ultimate.
 

@@ -14,6 +14,8 @@ const rand = (a, b) => a + Math.random() * (b - a);
 // ---------- save ----------
 const SAVE_KEY = 'lostmage.save.v1';
 const save = Object.assign({ gender: null, spell: null, x: SPAWN.x, z: SPAWN.z, yaw: Math.PI, bosses: [], seen: {}, settings: { walk: 1, turn: 1, jump: 1, roll: 1, dead: 1, camDist: 6.5, camHeight: 2.6, preview: true } }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
+// settings added later get their defaults on old saves too
+save.settings = Object.assign({ flipTurn: false, wizVoice: true, pad: true }, save.settings);
 Object.assign(sens, save.settings);
 const store = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
 
@@ -221,12 +223,38 @@ let wizQ = [], wizBusy = false;
 function wizard(text) {
   wizQ.push(text); if (!wizBusy) nextWiz();
 }
+// the old wizard speaks his lines (browser speech, no server): low, slow, a little crackly
+let wizVoiceObj = null, speakEnd = 0;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices(); if (!vs.length) return null;
+  const want = [/UK English Male/i, /George/i, /Daniel/i, /Ryan/i, /Guy/i, /David/i, /Male/i];
+  for (const re of want) { const v = vs.find(v => re.test(v.name) && /^en/i.test(v.lang)); if (v) return v; }
+  return vs.find(v => /^en-GB/i.test(v.lang)) ?? vs.find(v => /^en/i.test(v.lang)) ?? vs[0];
+}
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { wizVoiceObj = pickVoice(); };
+function speak(text, done) {
+  if (!save.settings.wizVoice || !('speechSynthesis' in window)) { done(); return; }
+  wizVoiceObj = wizVoiceObj ?? pickVoice();
+  const u = new SpeechSynthesisUtterance(text);
+  if (wizVoiceObj) u.voice = wizVoiceObj;
+  u.pitch = 0.55; u.rate = 0.86; u.volume = 1;
+  let fin = false; const end = () => { if (fin) return; fin = true; speakEnd = performance.now(); done(); };
+  u.onend = end; u.onerror = end;
+  setTimeout(end, 1500 + text.length * 110); // never wait forever if the browser stays silent
+  // (Chrome can drop a line spoken right after cancel(), so wait a moment)
+  if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), 60); } else speechSynthesis.speak(u);
+}
+const wizSpeaking = () => ('speechSynthesis' in window && speechSynthesis.speaking) || performance.now() - speakEnd < 700;
 function nextWiz() {
   const text = wizQ.shift(); if (!text) { wizBusy = false; return; }
   wizBusy = true;
   const w = $('wizard'); $('wizText').textContent = text;
   w.classList.remove('out'); w.classList.add('in');
-  setTimeout(() => { w.classList.remove('in'); w.classList.add('out'); setTimeout(nextWiz, 700); }, 2200 + text.length * 45);
+  // the card stays until he has finished talking (and at least long enough to read)
+  let read = false, said = false;
+  const close = () => { if (!read || !said) return; w.classList.remove('in'); w.classList.add('out'); setTimeout(nextWiz, 700); };
+  setTimeout(() => { read = true; close(); }, 2200 + text.length * 45);
+  speak(text, () => { said = true; setTimeout(close, 300); });
 }
 function toast(text) { const e = $('toast'); e.textContent = text; e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); }
 function banner(text) { const e = $('banner'); e.textContent = text; e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); }
@@ -237,7 +265,8 @@ let rec = null, voiceWant = false, onSpell = null;
 function startVoice() {
   if (!SR) return false;
   rec = new SR(); rec.continuous = true; rec.interimResults = false; rec.lang = 'en-US';
-  rec.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) command(e.results[i][0].transcript.toLowerCase()); };
+  // while the wizard talks the microphone hears him too: ignore that
+  rec.onresult = e => { if (wizSpeaking()) return; for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) command(e.results[i][0].transcript.toLowerCase()); };
   rec.onend = () => { if (voiceWant) try { rec.start(); } catch { } };
   rec.onerror = () => { };
   voiceWant = true; try { rec.start(); } catch { }
@@ -268,6 +297,27 @@ for (const k of ['walk', 'turn', 'jump', 'roll', 'dead', 'camDist', 'camHeight']
 }
 $('s_preview').checked = save.settings.preview;
 $('s_preview').onchange = () => { save.settings.preview = $('s_preview').checked; store(); };
+for (const k of ['flipTurn', 'wizVoice', 'pad']) {
+  const el = $('s_' + k); el.checked = save.settings[k];
+  el.onchange = () => { save.settings[k] = el.checked; store(); if (k === 'pad') showPad(); if (k === 'wizVoice' && !el.checked && 'speechSynthesis' in window) speechSynthesis.cancel(); };
+}
+
+// ---------- on-screen buttons (play without camera, or alongside it) ----------
+let playMode = 'buttons';
+function showPad() {
+  const on = phase !== 'menu' && (playMode === 'buttons' ? save.settings.pad : false);
+  $('pad').hidden = !on;
+  $('keysHelp').hidden = on || playMode !== 'buttons';
+}
+const sendKey = (type, code) => dispatchEvent(new KeyboardEvent(type, { code }));
+document.querySelectorAll('#pad [data-key]').forEach(b => {
+  const code = b.dataset.key;
+  const up = e => { if (!b.classList.contains('down')) return; b.classList.remove('down'); sendKey('keyup', code); };
+  b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { } b.classList.add('down'); sendKey('keydown', code); });
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+});
+$('runBtn').addEventListener('pointerdown', e => { e.preventDefault(); const on = !keys.has('ShiftLeft'); if (on) keys.add('ShiftLeft'); else keys.delete('ShiftLeft'); $('runBtn').classList.toggle('on', on); });
 $('recal').onclick = () => { $('settings').hidden = true; if (tracker) { tracker.recalibrate(); phase = 'calibrate'; $('calib').hidden = false; wizard(LINES.intro); } };
 
 // ---------- keyboard (testing / no camera) ----------
@@ -295,7 +345,7 @@ const pickG = g => { gender = g; document.querySelectorAll('.gcard').forEach(c =
 document.querySelectorAll('.gcard').forEach(c => c.onclick = () => pickG(c.dataset.g));
 pickG(gender);
 makePlayer(gender);
-$('startBtn').disabled = false; $('startBtn').textContent = 'Start';
+$('startBtn').disabled = false; $('startBtn').textContent = 'Play with camera';
 $('kbBtn').disabled = false;
 
 $('startBtn').onclick = async () => {
@@ -319,8 +369,8 @@ function begin(withCam) {
   makePlayer(gender);
   $('menu').hidden = true; $('hud').hidden = false;
   startVoice();
-  if (withCam) { phase = 'calibrate'; $('calib').hidden = false; wizard(LINES.intro); }
-  else { $('keysHelp').hidden = false; afterCalib(); }
+  if (withCam) { playMode = 'camera'; phase = 'calibrate'; $('calib').hidden = false; wizard(LINES.intro); }
+  else { playMode = 'buttons'; afterCalib(); }
 }
 function afterCalib() {
   $('calib').hidden = true;
@@ -331,7 +381,7 @@ function afterCalib() {
 }
 $('fireCard').onclick = () => { if (onSpell) onSpell('fire'); }; // clicking also works (no microphone / keyboard mode)
 function startPlay() {
-  phase = 'play';
+  phase = 'play'; showPad();
   if (!save.seen.move && tracker) { wizard(LINES.move); save.seen.move = true; store(); }
   lastDistrict = null;
 }
@@ -380,6 +430,7 @@ function drawBig() {
   c.beginPath(); c.moveTo(0, -11); c.lineTo(8, 9); c.lineTo(0, 4); c.lineTo(-8, 9); c.closePath(); c.fill(); c.stroke(); c.restore();
 }
 function drawHud() {
+  if (!$('pad').hidden) { const v = !!save.pets?.vex, l = !!save.pets?.lumi; $('petPad').hidden = !v && !l; for (const id of ['pb_vex1', 'pb_vexQ']) $(id).hidden = !v; for (const id of ['pb_lumi2', 'pb_lumiE']) $(id).hidden = !l; }
   $('hpFill').style.width = (player.hp / player.maxHp * 100) + '%';
   $('hpText').textContent = Math.ceil(player.hp);
   document.querySelectorAll('.ms').forEach((e, i) => e.classList.toggle('done', save.bosses.includes(BOSSES[i].key)));
@@ -436,7 +487,7 @@ function loop() {
 
 function step(dt, t, ctl) {
   // ---- movement ----
-  let walk = ctl.walk, turn = ctl.turn;
+  let walk = ctl.walk, turn = ctl.turn * (save.settings.flipTurn ? -1 : 1);
   if (keys.has('KeyW') || keys.has('ArrowUp')) walk = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2 : 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) turn = -1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) turn = 1;
@@ -633,4 +684,4 @@ function sim(sec, ctl = { walk: 0, turn: 0, events: [] }) {
   for (let i = 0; i < sec * 30; i++) { clock.elapsedTime += dt; step(dt, clock.elapsedTime, ctl); mixers.forEach(m => m.update(dt)); fire.update(dt); player.obj.position.copy(player.pos); player.obj.rotation.y = player.yaw; placeCamera(dt, false); }
   renderer.render(scene, camera);
 }
-window.__game = { player, mobs, camps, save, scene, camera, enc, setPhase: p => (phase = p), clock, sim, keys };
+window.__game = { player, mobs, camps, save, scene, camera, enc, setPhase: p => (phase = p), clock, sim, keys, wizard };

@@ -16,6 +16,22 @@
   .btn { border: 0; border-radius: 999px; padding: 14px 34px; background: var(--blue); color: #fff; font-weight: 700; font-size: 17px; box-shadow: 0 6px 18px rgba(59,111,214,.35); }
   .btn:disabled { opacity: .6; cursor: wait; }
   .link { border: 0; background: none; color: var(--soft); text-decoration: underline; font-size: 14px; }
+  .btn.alt { background: #fff; color: var(--blue); box-shadow: 0 6px 18px rgba(30,50,90,.15); }
+  #menu .choose { font-size: 13px; color: var(--soft); margin: 18px 0 8px; }
+  /* on-screen controls (play with buttons) */
+  #pad { position: fixed; inset: auto 0 0 0; height: 0; pointer-events: none; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #pad .grp { position: fixed; bottom: 18px; display: grid; gap: 8px; pointer-events: auto; }
+  #pad .move { left: 18px; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 64px); }
+  #pad .act { right: 290px; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 64px); }
+  #pad .pets { right: 290px; bottom: 166px; grid-template-columns: repeat(4, 52px); grid-template-rows: 40px; }
+  #pad button { border: 0; border-radius: 16px; background: rgba(255,255,255,.88); box-shadow: var(--shadow); color: var(--ink); font-weight: 700; font-size: 13px; line-height: 1.1; padding: 0; touch-action: none; }
+  #pad button small { display: block; font-size: 10px; font-weight: 600; color: var(--soft); }
+  #pad button.big { font-size: 22px; }
+  #pad button.fire { background: linear-gradient(180deg, #ffb36b, #ff7a3a); color: #fff; }
+  #pad button.fire small { color: rgba(255,255,255,.85); }
+  #pad button.pet { font-size: 11px; border-radius: 12px; }
+  #pad button.down, #pad button.on { transform: scale(.94); background: var(--blue); color: #fff; }
+  #pad button.down small, #pad button.on small { color: rgba(255,255,255,.85); }
 
   /* menu */
   #menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: flex-start; padding-left: 7vw; background: linear-gradient(90deg, rgba(255,255,255,.75), rgba(255,255,255,0) 60%); }
@@ -125,9 +141,10 @@
       <button class="gcard" data-g="male"><b>Male mage</b><small>Battle-mage</small></button>
       <button class="gcard" data-g="female"><b>Female mage</b><small>Robed sorceress</small></button>
     </div>
+    <p class="choose">How do you want to play? With your body (camera + voice), or with on-screen buttons and keys.</p>
     <div class="row">
       <button id="startBtn" class="btn" disabled>Loading world...</button>
-      <button id="kbBtn" class="link" disabled>Explore with keyboard</button>
+      <button id="kbBtn" class="btn alt" disabled>Play with buttons</button>
     </div>
     <div id="startErr"></div>
     <p class="note">Needs a webcam and a microphone, on a desktop. Sit at your desk with your head and shoulders in view.<br>
@@ -161,6 +178,30 @@
   </div>
   <div id="bossBar" hidden><div class="nm" id="bossName"></div><div class="tt" id="bossTitle"></div><div class="track"><div id="bossFill"></div></div></div>
   <div id="summon"></div>
+  <div id="pad" hidden>
+    <div class="grp move">
+      <button data-key="KeyA" class="big" title="Turn left (A)">⟲</button>
+      <button data-key="KeyW" class="big" title="Walk (W)">▲</button>
+      <button data-key="KeyD" class="big" title="Turn right (D)">⟳</button>
+      <button data-key="Space" title="Jump (Space)">Jump<small>Space</small></button>
+      <button data-toggle="ShiftLeft" id="runBtn" title="Run on / off (Shift)">Run<small>Shift</small></button>
+      <button data-key="KeyC" title="Roll (C)">Roll<small>C</small></button>
+    </div>
+    <div class="grp pets" id="petPad" hidden>
+      <button class="pet" data-key="Digit1" id="pb_vex1">Vex<small>1</small></button>
+      <button class="pet" data-key="KeyQ" id="pb_vexQ">Vex ult<small>Q</small></button>
+      <button class="pet" data-key="Digit2" id="pb_lumi2">Lumi<small>2</small></button>
+      <button class="pet" data-key="KeyE" id="pb_lumiE">Lumi ult<small>E</small></button>
+    </div>
+    <div class="grp act">
+      <button data-key="KeyF" class="fire">Fireball<small>F</small></button>
+      <button data-key="KeyG" class="fire">Bomb<small>G</small></button>
+      <button data-key="KeyB" class="fire">Beam<small>hold B</small></button>
+      <button data-key="KeyV" class="fire">Sparks<small>V</small></button>
+      <button data-key="KeyZ">Pet hit<small>Z</small></button>
+      <button data-key="KeyM">Map<small>M</small></button>
+    </div>
+  </div>
   <canvas id="preview" width="192" height="108" hidden></canvas>
   <div id="keysHelp" class="card" hidden><b>Keyboard</b><br>W walk · Shift+W run · A/D turn<br>Space jump · C roll<br>F fireball · G fire-bomb · hold B beam · V sparks<br>M map · P pause<br>1 / 2 call or send away Vex / Lumi<br>Z / X pet attack · Q / E pet ultimate</div>
 </div>
@@ -195,6 +236,9 @@
   <label>Camera distance <input id="s_camDist" type="range" min="3" max="12" step="0.1"></label>
   <label>Camera height <input id="s_camHeight" type="range" min="1" max="6" step="0.1"></label>
   <label>Camera preview <input id="s_preview" type="checkbox"></label>
+  <label>Flip turning (if left / right feel swapped) <input id="s_flipTurn" type="checkbox"></label>
+  <label>Wizard voice <input id="s_wizVoice" type="checkbox"></label>
+  <label>On-screen buttons <input id="s_pad" type="checkbox"></label>
   <div class="row"><button id="recal" class="btn small">Re-calibrate</button><button id="closeSettings" class="link">Close</button></div>
 </section>
 
