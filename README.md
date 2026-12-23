@@ -30,6 +30,12 @@ One hand can cast while the other keeps the walk going.
 
 Camera light: `game/eye.js` measures the light on your face and hands all the time and gives every picture the brightness, contrast and colour it needs. The settings were chosen by testing the detectors on 11 kinds of cameras (dark, bright, foggy, harsh, warm, cold...). The posture check stops you only when it is very dark or very bright.
 
+Learning AI: `game/learn.js` learns how you move. After the first posture check there is a short lesson (about 25 seconds), then it keeps learning while you play.
+- Two small neural networks (hand shapes, body moves), written from scratch, trained in the browser. No server. Only numbers are saved in this browser, never pictures.
+- The fixed rules are the teacher: safe but slow. The network learns to say now what the rules say a moment later, so moves react sooner.
+- It guesses silently first and every guess is checked. A move may act early only while at least 9 of 10 guesses are right, else the rules decide.
+- Settings: turn it on or off, teach it again, forget everything. Self-test: `learning()` in `game/check.js` plays the same movements with and without the AI.
+
 "Play with buttons" on the start screen skips the camera and shows on-screen buttons. Keys also work: W walk, S walk back, Shift+W run, A/D turn,
 Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks (throws enemies back, 12 s wait), M map, P pause,
 1 / 2 call or send away Vex / Lumi, Z / X pet attack, Q / E pet ultimate.

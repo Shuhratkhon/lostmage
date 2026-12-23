@@ -8,10 +8,11 @@
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z), sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }), dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }), norm = v => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; }, ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot(norm(a), norm(b))))) * 57.2958;
 const mirror = v => ({ x: -v.x, y: v.y, z: v.z }), FINGERS = [[5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
+const SHAPES = ['none', 'fist', 'open', 'straight']; // same order as in learn.js
 export const BOMB = 0.9; // seconds of fist until the fireball becomes a fire-bomb
 
 export class SpellHand {
-  constructor(key) { Object.assign(this, { key, hist: [], rev: [], vx: 0, vy: 0, lastVx: 0, lastVy: 0, speed: 0, size: 0, age: 0, lastT: 0, shape: 'none', fistN: 0, openN: 0, halfT: 0, straightT: 0, offT: 0, charge: 0, lit: false, beam: false, raised: true, shake: 0, power: 1, thrownT: -9, relaxed: true, fistT: -9, pinch: null, palm: null, dir: null, side: 0 }); }
+  constructor(key, watch = null) { Object.assign(this, { key, watch, ruleN: 0, bends: [], x: null, hist: [], rev: [], vx: 0, vy: 0, lastVx: 0, lastVy: 0, speed: 0, size: 0, age: 0, lastT: 0, shape: 'none', fistN: 0, openN: 0, halfT: 0, straightT: 0, offT: 0, charge: 0, lit: false, beam: false, raised: true, shake: 0, power: 1, thrownT: -9, relaxed: true, fistT: -9, pinch: null, palm: null, dir: null, side: 0 }); }
   get fist() { return this.fistN >= 2; }
   get ready() { return this.age >= 0.06; }
   // p: 21 screen points, w: 21 world points, label: MediaPipe left/right, now: time the picture was taken
@@ -24,8 +25,12 @@ export class SpellHand {
     // ---- shape: fist, straight, open or something between ----
     const knuckle = FINGERS.map(([m, q]) => ang(sub(w[m], w[0]), sub(w[q], w[m]))), bend = FINGERS.map(([m, q, d, t]) => ang(sub(w[q], w[m]), sub(w[d], w[q])) + ang(sub(w[d], w[q]), sub(w[t], w[d]))), flex = bend.map((b, i) => b + knuckle[i]), avg = flex.reduce((a, b) => a + b, 0) / 4, curled = flex.filter(f => f > 135).length, thumb = ang(sub(w[2], w[1]), sub(w[3], w[2])) + ang(sub(w[3], w[2]), sub(w[4], w[3]));
     const mean = a => (a[0] + a[1] + a[2] + a[3]) / 4, straight = mean(bend) < (this.beam ? 62 : 45) && Math.max(...bend) < (this.beam ? 95 : 72) && mean(knuckle) < (this.beam ? 65 : 52); this.avg = avg;
-    const s = this.shape = curled >= 3 && avg > (this.fist ? 128 : 145) ? 'fist' : straight && thumb < 95 ? 'straight' : avg < 112 && curled === 0 ? 'open' : 'none';
-    if (s === 'fist') { this.fistN++; this.fistT = now; this.openN = 0; } else { this.fistN = 0; this.openN = s === 'none' ? 0 : this.openN + 1; }
+    const rule = curled >= 3 && avg > (this.ruleN >= 2 ? 128 : 145) ? 'fist' : straight && thumb < 95 ? 'straight' : avg < 112 && curled === 0 ? 'open' : 'none'; this.ruleN = rule === 'fist' ? this.ruleN + 1 : 0;
+    // ---- the learning AI (learn.js) sees the same hand. It may know the shape earlier, or know YOUR fist when the rule is not sure ----
+    let s = rule, quick = false; if (this.watch) { const B = this.bends, pl = Math.max(d3(w[0], w[9]), 0.02); B.push([now, avg]); while (now - B[0][0] > 0.22) B.shift(); const ago = q => B.find(b => now - b[0] <= q)[1], lo = Math.min(...B.map(b => b[1])), hi = Math.max(...B.map(b => b[1]));
+      this.x = [...flex.map(f => f / 130 - 1), ...knuckle.map(k => k / 60 - 0.5), thumb / 80 - 0.7, ...FINGERS.map(([, , , t]) => d3(w[t], w[0]) / pl - 1.4), d3(w[4], w[9]) / pl - 0.7, (avg - ago(0.08)) / 50, (avg - ago(0.2)) / 90, avg / 90 - 1].map(q => Math.max(-3, Math.min(3, q))); this.rule = SHAPES.indexOf(rule); this.fresh = true;
+      const act = this.watch.step(this.x, this.rule, now, { rise: avg - lo, fall: hi - avg }, this.learn); if (act !== null && act !== this.rule) { s = SHAPES[act]; quick = true; } else quick = this.watch.agree; } this.shape = s;
+    if (s === 'fist') { this.fistN += quick ? 2 : 1; this.fistT = now; this.openN = 0; } else { this.fistN = 0; this.openN = s === 'none' ? 0 : this.openN + (quick ? 2 : 1); }
     // ---- where a beam goes: the palm or the fingers, whichever points more at the screen ----
     const n = norm(cross(sub(w[5], w[0]), sub(w[17], w[0]))); if (avg > 60) { let e = 0; FINGERS.forEach(([m, , , t], i) => { e += dot(sub(w[t], w[m]), n) * Math.min(1, flex[i] / 120); }); this.side = Math.max(-1, Math.min(1, this.side * 0.96 + Math.sign(e) * 0.08)); }
     const sg = Math.abs(this.side) > 0.2 ? Math.sign(this.side) : label === 'Right' ? 1 : -1, face = mirror({ x: n.x * sg, y: n.y * sg, z: n.z * sg }), tips = mirror(norm(sub(w[12], w[0]))), to = face.z < tips.z ? face : tips; this.dir = this.dir ? norm({ x: this.dir.x * 0.5 + to.x * 0.5, y: this.dir.y * 0.5 + to.y * 0.5, z: this.dir.z * 0.5 + to.z * 0.5 }) : to;
@@ -40,7 +45,7 @@ export class SpellHand {
     }
     // ---- beam: a raised straight hand, no fist needed first ----
     if (s === 'straight') { this.offT = 0; if (steady && this.raised) this.straightT += dt; else if (!this.beam) this.straightT = 0; if (!this.lit && !this.beam && this.straightT >= 0.1 && (this.relaxed || now - this.thrownT > 1)) this.beam = this.lit = true; }
-    else { this.offT += dt; if (this.offT > 0.12) { if (this.beam) this.beam = this.lit = false; this.straightT = 0; this.relaxed = true; } }
+    else { this.offT += dt; if (this.offT > 0.12) { if (this.beam) this.beam = this.lit = false; this.straightT = 0; if (now - this.thrownT > 0.4) this.relaxed = true; /* the hand that just threw is still opening: no beam yet */ } }
     if (this.beam && !this.raised) this.beam = this.lit = false;
     // ---- snap: the thumb touches a fingertip, then they fly apart ----
     if (s !== 'fist' && !this.lit && now - this.fistT > 0.45) { FINGERS.forEach(([, , , t], i) => { if (flex[i] < 130 && d3(w[4], w[t]) < 0.022) this.pinch = { t, time: now }; }); if (this.pinch && now - this.pinch.time > 0.2) this.pinch = null; else if (this.pinch && d3(w[4], w[this.pinch.t]) > 0.06) { events.push({ type: 'snap', dir: null, power: 1 }); this.pinch = null; } } else this.pinch = null;
