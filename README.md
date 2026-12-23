@@ -57,6 +57,7 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks (throws enemi
 - Done: world with 3 districts, start screen, calibration, spell choice by voice, body controls,
   Fire spells, 6 mob types with AI by district, elves, HUD, minimap, full map, settings, auto-save
 - Bosses get tired after 3 attacks and rest about 6 seconds. Leave their area and they vanish and heal.
+- Low rocks can be climbed: jump onto them. Elves can be hit: they run away, get up again when beaten, and the wizard scolds you.
 - Bosses: Centaur (thrust, dash; phase 2 throws its spear), Hydra (head strikes and water spit,
   dives and comes up somewhere else; every 20% of health burns away a head), Dragon (bite, fire
   breath; phase 2 flies, circles, breathes and rains fireballs). Needs Centaur + Hydra first.

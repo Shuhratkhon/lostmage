@@ -50,8 +50,39 @@ export function groundAt(x, z) { const p = platformAt(x, z), h = heightAt(x, z);
 
 // ---------- things you cannot walk through (tree trunks, big rocks, standing stones) ----------
 const solid = new Map(), cellOf = (x, z) => Math.floor(x / 8) * 1000 + Math.floor(z / 8);
-const addSolid = (x, z, r) => { const k = cellOf(x, z); if (!solid.has(k)) solid.set(k, []); solid.get(k).push([x, z, r]); };
-export function pushOut(p, r = 0.35) { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const s of solid.get(cellOf(p.x + a * 8, p.z + b * 8)) ?? []) { const dx = p.x - s[0], dz = p.z - s[1], d = Math.hypot(dx, dz), w = s[2] + r; if (d < w && d > 1e-4) { p.x = s[0] + dx / d * w; p.z = s[1] + dz / d * w; } } }
+const addSolid = (x, z, r, rock) => { const k = cellOf(x, z); if (!solid.has(k)) solid.set(k, []); solid.get(k).push([x, z, r, rock]); };
+// Big rocks also have a top you can stand on. rockTops[k] = heights of rock shape k seen from above, in a TOP x TOP grid
+const TOP = 48, WIDE = 1.15, rockTops = [], rockGrid = new Map(), NONE = -1e3;
+function measureRock(k, g) {
+  const H = new Float32Array(TOP * TOP).fill(-0.6), P = g.position, I = g.index, u = v => (v / WIDE + 1) * (TOP - 1) / 2;
+  for (let i = 0; i < I.length; i += 3) {
+    const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3], ax = u(P[a]), az = u(P[a + 2]), bx = u(P[b]), bz = u(P[b + 2]), cx = u(P[c]), cz = u(P[c + 2]), D = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(D) < 1e-9) continue;
+    for (let z = Math.max(0, Math.ceil(Math.min(az, bz, cz))); z <= Math.min(TOP - 1, Math.max(az, bz, cz)); z++) for (let x = Math.max(0, Math.ceil(Math.min(ax, bx, cx))); x <= Math.min(TOP - 1, Math.max(ax, bx, cx)); x++) {
+      const s = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / D, t = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / D; if (s < -1e-3 || t < -1e-3 || s + t > 1.001) continue;
+      const y = s * P[a + 1] + t * P[b + 1] + (1 - s - t) * P[c + 1]; if (y > H[z * TOP + x]) H[z * TOP + x] = y;
+    }
+  }
+  rockTops[k] = H;
+}
+const addRock = (t, k) => { const q = cellOf(t.x, t.z), e = { x: t.x, y: t.y - 0.04, z: t.z, s: t.s, k, c: Math.cos(t.ry), n: Math.sin(t.ry) }; if (!rockGrid.has(q)) rockGrid.set(q, []); rockGrid.get(q).push(e); };
+function topOf(r, x, z) {
+  const H = rockTops[r.k]; if (!H) return NONE; const dx = (x - r.x) / r.s, dz = (z - r.z) / r.s, u = ((dx * r.c - dz * r.n) / WIDE + 1) * (TOP - 1) / 2, v = ((dx * r.n + dz * r.c) / WIDE + 1) * (TOP - 1) / 2; if (u < 0 || v < 0 || u >= TOP - 1 || v >= TOP - 1) return NONE;
+  const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * TOP + i; return r.y + r.s * ((H[k] * (1 - a) + H[k + 1] * a) * (1 - b) + (H[k + TOP] * (1 - a) + H[k + TOP + 1] * a) * b);
+}
+const nearRocks = (x, z) => { const out = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = rockGrid.get(cellOf(x + a * 8, z + b * 8)); if (l) out.push(...l); } return out; };
+// highest rock surface at this spot (or far below the ground when there is none)
+export function rockAt(x, z) { let h = NONE; for (const r of nearRocks(x, z)) h = Math.max(h, topOf(r, x, z)); return h; }
+// the player: a rock is a wall while its side is higher than a step, and ground once you are above it
+export function pushRocks(n, from, onGround, r = 0.35) {
+  const mx = n.x - from.x, mz = n.z - from.z, l = Math.hypot(mx, mz), ux = l > 1e-5 ? mx / l : 0, uz = l > 1e-5 ? mz / l : 0;
+  for (const s of nearRocks(n.x, n.z)) {
+    const dx = n.x - s.x, dz = n.z - s.z, d = Math.hypot(dx, dz), w = s.s * 0.82 + r; if (d >= w || d < 1e-4) continue;
+    const here = topOf(s, n.x, n.z), ahead = topOf(s, n.x + ux * 0.25, n.z + uz * 0.25); if (onGround ? Math.max(here, ahead) <= from.y + 0.3 : here <= from.y + 0.35 && ahead <= from.y + 0.6) continue;
+    const was = Math.hypot(from.x - s.x, from.z - s.z); if (was >= w) { n.x = s.x + dx / d * w; n.z = s.z + dz / d * w; } // outside: slide round it
+    else { const nx = dx / d, nz = dz / d, inn = Math.min(0, mx * nx + mz * nz); n.x -= nx * inn; n.z -= nz * inn; if (topOf(s, n.x, n.z) > from.y + 0.45) { n.x = from.x; n.z = from.z; } }
+  }
+}
+export function pushOut(p, r = 0.35, noRocks = false) { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const s of solid.get(cellOf(p.x + a * 8, p.z + b * 8)) ?? []) { if (noRocks && s[3]) continue; const dx = p.x - s[0], dz = p.z - s[1], d = Math.hypot(dx, dz), w = s[2] + r; if (d < w && d > 1e-4) { p.x = s[0] + dx / d * w; p.z = s[1] + dz / d * w; } } }
 
 // ---------- light and air, shared by every material ----------
 const C = h => new THREE.Color(h), air = { uSun: { value: SUN }, uTime: { value: 0 }, uZenith: { value: C(0x1f5fb0) }, uHorizon: { value: C(0xb7d0e2) }, uGlow: { value: C(0xffd9a0) } };
@@ -207,7 +238,7 @@ export async function buildWorld(scene, renderer) {
     else if (d === 'Valleys') { if (r < 0.012 + wood * 0.07) trees[rand() < 0.75 ? i % 2 : 5].push(item(0.8 + rand() * 0.45)); else if (r < 0.14) rocks[i % 3].push(item(0.35 + rand() ** 3 * 2.2)); else if (r < 0.2) low.bush.push(item(0.5 + rand() * 0.7)); else if (r < 0.24) low.flower.push(item(0.7 + rand() * 0.5)); }
     else { if (r < 0.012 + wood * 0.1) trees[i % 2].push(item(0.8 + rand() * 0.45)); else if (r < 0.17) low.bush.push(item(0.5 + rand() * 0.8)); else if (r < 0.2) rocks[i % 3].push(item(0.3 + rand() ** 3 * 1.7)); else if (r < 0.42) low.flower.push(item(0.7 + rand() * 0.6)); else if (r < 0.5) low.fern.push(item(0.5 + rand() * 0.4)); }
   }
-  trees.forEach((l, k) => l.forEach(t => addSolid(t.x, t.z, [0.5, 0.42, 0.35, 0.3, 0.6, 0.45][k] * t.s))); rocks.forEach(l => l.forEach(t => { if (t.s > 0.75) addSolid(t.x, t.z, t.s * 0.82); }));
+  trees.forEach((l, k) => l.forEach(t => addSolid(t.x, t.z, [0.5, 0.42, 0.35, 0.3, 0.6, 0.45][k] * t.s))); rocks.forEach(l => l.forEach(t => { if (t.s > 0.75) addSolid(t.x, t.z, t.s * 0.82, true); })); rocks.forEach((l, k) => l.forEach(t => { if (t.s > 0.75) addRock(t, k); }));
   const [T, B, F, Rd, Fl, RK, SS] = await Promise.all([Promise.all([0, 1, 2, 3, 4, 5].map(k => run('plant', ['tree', k]))), run('plant', ['bush']), run('plant', ['tuft', 7, 0.95, 0.3, 0.75]), run('plant', ['tuft', 3, 2.1, 0.55, 0.06]), run('plant', ['tuft', 2, 0.5, 0.25, 0.05]), Promise.all([0, 1, 2].map(async k => [await run('plant', ['rock', k, 0, 3]), await run('plant', ['rock', k, 0, 1])])), run('plant', ['rock', 9, 1])]);
   const tex = Object.fromEntries(Object.entries(TEX).map(([k, f]) => [k, f()])), mBark = plantMaterial(null, { rough: 0.95 }), mDead = plantMaterial(null, { rough: 0.95 }); mDead.color.set(0xb0a89c); const mLeaf = plantMaterial(tex.leaf), mNeedle = plantMaterial(tex.needle, { rough: 0.85 }), mMoss = plantMaterial(tex.moss, { rough: 0.9 }), mSwamp = plantMaterial(tex.leaf); mSwamp.color.set(0x9aa57a);
   // sets that only draw what is near you
@@ -215,7 +246,7 @@ export async function buildWorld(scene, renderer) {
   const treeR = () => quality.trees, col = new THREE.Color();
   T.forEach((t, k) => { const tr = geoOf(t.trunk); field(tr, k === 5 ? mDead : mBark, trees[k], 130, { r: treeR, shadow: true }); if (t.leaves) field(geoOf(t.leaves), k === 4 ? mSwamp : t.leaf === 'needle' ? mNeedle : mLeaf, trees[k], 130, { r: treeR, shadow: true, tint: q => col.setHSL(0.2 + q.c * 0.09, 0.32, 0.72 + ((q.c * 7) % 1) * 0.16) }); if (t.moss) field(geoOf(t.moss), mMoss, trees[k], 130, { r: treeR }); });
   field(geoOf(B.leaves), mLeaf, low.bush, 420, { r: () => 58, shadow: true, tint: q => col.setHSL(0.2 + q.c * 0.1, 0.3, 0.6 + ((q.c * 7) % 1) * 0.2) }); field(geoOf(F.leaves), plantMaterial(tex.fern, { push: 1 }), low.fern, 700, { r: () => 42 }); field(geoOf(Rd.leaves), plantMaterial(tex.reed, { push: 1 }), low.reed, 900, { r: () => 72 }); field(geoOf(Fl.leaves), plantMaterial(tex.flower, { push: 1 }), low.flower, 500, { r: () => 40, tint: q => col.setHSL([0.93, 0.13, 0.76, 0.6, 0.02][Math.floor(q.c * 5)], q.c * 5 % 1 < 0.4 ? 0.1 : 0.75, 0.74) });
-  const mStone = stoneMaterial(); RK.forEach((g, k) => { field(geoOf(g[0].trunk), mStone, rocks[k], 120, { r: () => 38, shadow: true }); field(geoOf(g[1].trunk), mStone, rocks[k], 420, { r0: () => 38, r: () => 230 }); });
+  const mStone = stoneMaterial(); RK.forEach((g, k) => { measureRock(k, g[0].trunk); field(geoOf(g[0].trunk), mStone, rocks[k], 120, { r: () => 38, shadow: true }); field(geoOf(g[1].trunk), mStone, rocks[k], 420, { r0: () => 38, r: () => 230 }); });
   // ---------- far trees: pictures of the real ones, always turned to you ----------
   { const S = 256, rt = new THREE.WebGLRenderTarget(S * 6, S, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), s = new THREE.Scene(), cam = new THREE.OrthographicCamera(), l = new THREE.DirectionalLight(0xffe2b8, 3.1); s.environment = scene.environment; l.position.set(0.55, 0.75, 0.75); s.add(l); renderer.setRenderTarget(rt); renderer.setClearColor(0x2c3a18, 0); renderer.clear(); renderer.setRenderTarget(null); const ac = renderer.autoClear; renderer.autoClear = false;
     mLeaf.color.setHSL(0.245, 0.32, 0.8); mNeedle.color.copy(mLeaf.color); T.forEach((t, k) => { const grp = new THREE.Group(); grp.add(new THREE.Mesh(geoOf(t.trunk), k === 5 ? mDead : mBark)); if (t.leaves) grp.add(new THREE.Mesh(geoOf(t.leaves), k === 4 ? mSwamp : t.leaf === 'needle' ? mNeedle : mLeaf)); if (t.moss) grp.add(new THREE.Mesh(geoOf(t.moss), mMoss)); s.add(grp); const h = t.h + 0.6, w = Math.max(t.w, h); Object.assign(cam, { left: -w / 2, right: w / 2, top: w - 0.4, bottom: -0.4, near: 0.1, far: 60 }); cam.position.set(0, 0, 30); cam.updateProjectionMatrix(); rt.viewport.set(k * S, 0, S, S); rt.scissor.set(k * S, 0, S, S); rt.scissorTest = true; renderer.setRenderTarget(rt); renderer.render(s, cam); s.remove(grp); t.bw = w; }); renderer.setRenderTarget(null); renderer.autoClear = ac; mLeaf.color.set(0xffffff); mNeedle.color.set(0xffffff);

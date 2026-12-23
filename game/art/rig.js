@@ -75,7 +75,7 @@ export class Biped {
       f.updateWorldMatrix(false, true);
     }
     for (const [S, x] of [['L', 1], ['R', -1]]) {
-      const u = b['UpperLeg' + S], l = b['LowerLeg' + S], f = b['Foot' + S], q = p['f' + S], fp = p['p' + S], yaw = p['y' + S], ft = p['t' + S] ?? 0;
+      const u = b['UpperLeg' + S], l = b['LowerLeg' + S], f = b['Foot' + S], q = p['f' + S], fp = p['p' + S], yaw = p['y' + S], ft = p['t' + S];
       // rolling over the toe lifts the ankle; rolling on the heel keeps it low
       const up = fp > 0 ? Math.sin(fp) * this.FL : 0, fw = fp > 0 ? (1 - Math.cos(fp)) * this.FL : 0;
       const T = new V3(r['Foot' + S].x + q[0] * LL, r['Foot' + S].y + q[1] * LL + up, r['Foot' + S].z + q[2] * LL + fw);
@@ -83,7 +83,7 @@ export class Biped {
       if (p.lay) { const hq = b.Hips.getWorldQuaternion(new Q()), rel = new V3(r['Foot' + S].x + q[0] * LL, r['Foot' + S].y + q[1] * LL, r['Foot' + S].z + q[2] * LL).sub(r.Hips).applyQuaternion(hq).add(b.Hips.position); T.lerp(rel, p.lay); pole.lerp(new V3(x * 0.15, 0.1, 1).applyQuaternion(hq), p.lay); }
       reach(u, l, f, T, pole, new V3(0, 0, 1));
       const fq = rotOf([fp, yaw, 0]); if (p.lay) fq.slerp(b.Hips.getWorldQuaternion(new Q()).multiply(rotOf([0.6, x * 0.4, 0])), p.lay); setWorldQ(f, fq);
-      if (b['Toe' + S]) b['Toe' + S].quaternion.copy(rotOf([fp > 0 ? -fp * 0.85 : 0 + ft, 0, 0]));
+      if (b['Toe' + S]) b['Toe' + S].quaternion.copy(rotOf([ft ?? (fp > 0 ? -fp * 0.85 : 0), 0, 0]));
     }
     this.extra?.(this, p);
   }
@@ -104,19 +104,28 @@ export class Biped {
 // v speed (m/s), duty = share of the cycle a foot is on the ground, stride in leg lengths
 function gait(rig, base, g) {
   const LL = rig.LL, S = g.stride, d = g.duty, T = S * LL / (d * g.v);
+  // a real runner's free leg: the heel folds up behind, the knee drives through, the shin swings out and drops
+  // [part of the swing, forward, up, foot pitch], in leg lengths
+  const h = S / 2, up = g.fold ?? 0.5, SW = g.sprint && [[0, -h, 0, g.toe], [0.14, -h - 0.1, up * 0.42, g.toe + 0.35], [0.34, -h * 0.72, up, g.toe + 0.55], [0.54, 0.02, up * 0.86, 1.0], [0.72, h * 0.95, up * 0.52, 0.3], [0.88, h * 1.12, up * 0.17, -0.1], [1, h, 0, -g.heel]];
+  const along = (u, k) => { // smooth curve through the points
+    let i = 0; while (i < SW.length - 2 && u > SW[i + 1][0]) i++; const A = SW[i], B = SW[i + 1], w = B[0] - A[0], x = (u - A[0]) / w;
+    const sl = j => (j === 0 || j === SW.length - 1 ? (k === 1 ? -1.6 : k === 2 ? (j ? -1.2 : 1.2) : 0) : (SW[j + 1][k] - SW[j - 1][k]) / (SW[j + 1][0] - SW[j - 1][0])), x2 = x * x, x3 = x2 * x;
+    return A[k] * (2 * x3 - 3 * x2 + 1) + sl(i) * w * (x3 - 2 * x2 + x) + B[k] * (3 * x2 - 2 * x3) + sl(i + 1) * w * (x3 - x2);
+  };
   const foot = ph => {
     ph = ((ph % 1) + 1) % 1;
     if (ph < d) { // on the ground: heel lands, foot rolls, heel lifts
       const u = ph / d, strike = -g.heel * (1 - smooth(u / 0.18)), off = g.toe * smooth((u - 0.55) / 0.45);
       return { z: S * (0.5 - u) + (g.ahead ?? 0), y: 0, p: strike + off };
     }
+    if (SW) { const u = (ph - d) / (1 - d); return { z: along(u, 1) + (g.ahead ?? 0), y: Math.max(0, along(u, 2)), p: along(u, 3), t: -g.toe * 0.85 * (1 - smooth(u / 0.22)) }; }
     const u = (ph - d) / (1 - d), z = -S / 2 + S * (u * u * (3 - 2 * u) * 0.75 + u * 0.25) + (g.ahead ?? 0);
     return { z, y: g.lift * Math.sin(Math.PI * Math.pow(u, 0.8)) ** 1.2, p: mix(g.toe, -g.heel, smooth(u * 1.15)) + (g.kick ?? 0) * Math.sin(Math.PI * clamp01(u * 1.6)) };
   };
   return [T, t => {
     const a = foot(t), b = foot(t + 0.5), s = Math.sin(t * TAU), mid = t + d / 2, c = Math.cos(mid * TAU), out = { ...base };
     const w = g.width ?? 0; // feet land closer to the middle line when running
-    out.fL = [-w, a.y, a.z]; out.fR = [w, b.y, b.z]; out.pL = a.p; out.pR = b.p;
+    out.fL = [-w, a.y, a.z]; out.fR = [w, b.y, b.z]; out.pL = a.p; out.pR = b.p; if (SW) { out.tL = a.t; out.tR = b.t; }
     // the body is lowest just after a foot lands and highest between steps
     const two = Math.cos((t - (g.dip ?? 0.08)) * TAU * 2);
     const sway = Math.cos((t - d / 2) * TAU);
@@ -126,6 +135,7 @@ function gait(rig, base, g) {
     out.nk = [base.nk[0] - g.lean * 0.8 - two * 0.02, base.nk[1] - Math.cos(t * TAU) * g.twist * 0.9, -sway * g.roll * 0.3];
     const arm = (x, sw) => { // sw 1 = hand forward
       const f = sw * 0.5 + 0.5, h = base[x > 0 ? 'hL' : 'hR'];
+      if (g.sprint) return [x * mix(0.2, 0.02, f), mix(-0.6, -0.2, f * f * 0.6 + f * 0.4), mix(-0.3, 0.56, f)]; // elbows bent at a right angle, hand from hip to chest
       return [h[0] + x * g.armOut + (g.armIn ?? 0) * -x * f, mix(h[1] + g.elbow * 0.35, h[1] + g.elbow * 0.95, f), h[2] + g.elbow * 0.28 + sw * g.arm];
     };
     const k = Math.cos((t - 0.03) * TAU); out.hL = arm(1, -k); out.hR = arm(-1, k);

@@ -45,6 +45,7 @@ export class Cloth {
     if (this.first || move.length() > 1.5) { move.set(0, 0, 0); turn.identity(); }
     this.prev.copy(wp); this.prevQ.copy(wq);
     const inv = root.matrixWorld.clone().invert(), loc = (b, o) => b.getWorldPosition(o).applyMatrix4(inv), k = this.scale, H = 1 / 60, w = wind.clone().applyQuaternion(iq);
+    { const a = loc(this.bones.Hips, new V3()), b = loc(this.bones.Neck, new V3()).sub(a); this.upright = b.y > b.length() * 0.75; } // not while rolling or lying down
     const caps = {}; for (const sh of this.sheets) if (sh.c.cols && !caps[sh.c.cols]) caps[sh.c.cols] = this.caps[sh.c.cols].map(([a, b, r0, r1]) => [loc(this.bones[a], new V3()), loc(this.bones[b], new V3()), r0 * k, r1 * k]);
     this.acc = Math.min(this.acc + dt, H * 3); const steps = Math.max(1, Math.floor(this.acc / H)); this.acc -= steps * H; if (this.acc < 0) this.acc = 0;
     for (const sh of this.sheets) {
@@ -64,6 +65,8 @@ export class Cloth {
             if (c.out === -1) { const lim = -0.1 * k * (1 - ((i / c.nu) | 0) / c.nv * 0.6); if (p.z > lim && this.upright) p.z += (lim - p.z) * 0.4; }
             if (p.y < 0.015) p.y = 0.015; }
         }
+        // a cape hangs outside the coat: wherever coat tails swing back, they push the cape along
+        const under = c.out === -1 && this.upright && this.sheets.find(s => s !== sh && s.c.out === 1); if (under) for (let i = c.nu; i < n; i++) { const p = x[i]; let lim = 9; for (const m of under.x) { const dx = Math.abs(m.x - p.x), dy = Math.abs(m.y - p.y), R = 0.13 * k; if (m.z < 0 && dx < R && dy < R) lim = Math.min(lim, m.z - 0.028 * k + Math.max(dx, dy) * 0.12); } if (p.z > lim) { p.z = lim; o[i].z = Math.min(o[i].z, lim + 0.004); } }
       }
       for (let i = 0; i < n; i++) { sh.bones[i].position.copy(x[i]); this.frame(x, c, i % c.nu, (i / c.nu) | 0, sh.bones[i].quaternion).multiply(sh.fr[i]); }
     }
