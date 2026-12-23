@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { sculpt, instance } from './art/surface.js';
 import { bipedClips } from './art/rig.js';
+import { loadReal, wear } from './art/real.js';
 import { Cloth } from './art/cloth.js';
 import { STYLES } from './art/styles.js';
 
@@ -17,7 +18,7 @@ const SCALE = { goblin: 1.12, fairy: 1.12, dwarf: 1.06, golem: 1.1, orc: 1.06, t
 const arts = new Map(), pending = new Map();
 export function need(...names) {
   return Promise.all(names.map(n => {
-    if (!pending.has(n)) pending.set(n, Promise.all(LEVEL[n].map(q => sculpt(n + '@' + q))).then(([hi, lo]) => { arts.set(n, { hi, lo, clips: hi.bones.some(b => b.name === 'UpperLegL') && !hi.bones.some(b => b.name === 'Tail0' && n === 'centaur') ? bipedClips(hi, STYLES[n]) : null }); }));
+    if (!pending.has(n)) pending.set(n, Promise.all([loadReal(n), ...LEVEL[n].map(q => sculpt(n + '@' + q))]).then(([real, hi, lo]) => { arts.set(n, { hi, lo, real, clips: hi.bones.some(b => b.name === 'UpperLegL') && !hi.bones.some(b => b.name === 'Tail0' && n === 'centaur') ? bipedClips(hi, STYLES[n]) : null }); }));
     return pending.get(n);
   }));
 }
@@ -26,7 +27,7 @@ export const loaded = n => arts.has(n);
 // ---------- creatures ----------
 const living = new Set();
 export function creature(name, o = {}) {
-  const A = arts.get(name), I = instance(A.hi, { lo: A.lo, pad: o.pad, cull: o.cull, keepHair: o.keepHair, hairShadow: o.hairShadow }), g = new THREE.Group(), k = SCALE[name] ?? 1;
+  const A = arts.get(name), I = instance(A.hi, { lo: A.lo, pad: o.pad, cull: o.cull, keepHair: o.keepHair, hairShadow: o.hairShadow }), g = new THREE.Group(), k = SCALE[name] ?? 1; if (A.real) wear(I, A.real, o);
   I.root.scale.setScalar(k); g.add(I.root); g.name = name;
   const u = g.userData; Object.assign(u, { I, kind: name, cur: null, t: Math.random() * 20, k });
   if (A.clips) { const mx = u.mixer = new THREE.AnimationMixer(I.root); u.actions = Object.fromEntries(Object.entries(A.clips).map(([n, c]) => [n, mx.clipAction(name.startsWith('mage') && SPLIT.has(n) ? half(A, n, false) : c)])); if (name.startsWith('mage')) { u.ups = []; for (const n of SPLIT) { const q = u.actions[n].up = mx.clipAction(half(A, n, true)); u.ups.push(q); } } u.v = { Walk: (A.clips.Walk.v ?? 1.5) * k, Run: (A.clips.Run.v ?? 5) * k }; }
@@ -69,7 +70,7 @@ export function animate(dt, eye) {
     u.I.setFar?.(d > detail.near * Math.max(1, u.near ?? 1));
     // far creatures animate at half rate
     u.lag = (u.lag ?? 0) + dt; if (d > detail.anim && u.lag < 0.05) continue; const h = u.lag; u.lag = 0; u.t += h;
-    if (u.ups) { u.ov = follow(u.ov ?? 0, u.over ? 1 : 0, 16, h); for (const q of u.ups) q.weight = 1 - u.ov; if (u.overA) { u.overA.weight = u.ov; if (u.over && !u.overLoop && u.overA.time > u.overA.getClip().duration * 0.86) u.over = false; if (!u.over && u.ov < 0.02) { u.overA.stop(); u.overA = null; } } } u.mixer?.update(h); u.extra?.(h, u); u.tick?.(u.t, h);
+    if (u.ups) { u.ov = follow(u.ov ?? 0, u.over ? 1 : 0, 16, h); for (const q of u.ups) q.weight = 1 - u.ov; if (u.overA) { u.overA.weight = u.ov; if (u.over && !u.overLoop && u.overA.time > u.overA.getClip().duration * 0.86) u.over = false; if (!u.over && u.ov < 0.02) { u.overA.stop(); u.overA = null; } } } u.mixer?.update(h); u.extra?.(h, u); u.I.blink?.(h); u.tick?.(u.t, h);
     if (u.cloth && d < detail.cloth) u.cloth.step(Math.min(h, 0.05)); else if (u.cloth) u.cloth.reset();
     if (u.hit > 0) flash(g, Math.max(0, u.hit - h * 3.2));
   }

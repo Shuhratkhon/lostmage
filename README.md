@@ -39,6 +39,7 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks, M map, P pau
 - `game/voicelines.js`: which recording belongs to which wizard line
 - `game/voice.js`: the wizard's speech, voice picker, and listening for spoken commands
 - `game/sound.js`: all sounds and music, made on the spot with WebAudio (only the wizard has recordings)
+- `game/art/real.js` + `assets/people`: real human heads and hands; `tools/people.py` makes them in Blender
 - `game/fx.js`: fire, smoke, sparks, dust, water spray, beam, shock rings, fire light
 - `game/look.js`: glow, film colours, and automatic quality (keeps it smooth on slow laptops)
 - `game/models.js`: characters: load, play a move, cast while walking, cloth, detail levels
@@ -60,6 +61,7 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks, M map, P pau
 - Pets: Vex (from the Centaur) shoots small purple bolts, ultimate = big homing orb.
   Lumi (from the Hydra) builds a shield on you, ultimate = full heal. Pets die and come back after 5 min.
 - Graphics: Automatic, Low, Medium or High in the settings.
-- Credits: everything in the world is original and made by code. Libraries: three.js, MediaPipe.
+- Credits: the world, monsters and clothes are original and made by code. The male mage's head and hands were made in
+  Blender with MPFB and the CC0 MakeHuman system assets (free to use). Libraries: three.js, MediaPipe.
   The wizard's voice was recorded with Kokoro-82M (Apache 2.0) into `assets/voice`.
 - Next: more spell types, more languages

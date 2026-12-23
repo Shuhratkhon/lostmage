@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { sculpt, instance, detailReady } from './surface.js';
 import { bipedClips } from './rig.js';
 import { Cloth } from './cloth.js';
+import { loadReal, wear } from './real.js';
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
@@ -18,10 +19,10 @@ let STY = {}, MAKE = {}; try { ({ STYLES: STY } = await import('./styles.js')); 
 async function show(n, anim = 'Idle') {
   await detailReady; const art = await sculpt(n);
   if (cur) scene.remove(cur.root);
-  const I = instance(art, { cull: false }); cur = I; name = n; scene.add(I.root);
+  const real = await loadReal(n), I = instance(art, { cull: false }); if (real) wear(I, real, { cull: false }); cur = I; name = n; scene.add(I.root);
   if (art.bones.some(b => b.name === 'UpperLegL')) { I.clips = bipedClips(art, STY[n]); I.mixer = new THREE.AnimationMixer(I.root); I.actions = Object.fromEntries(Object.entries(I.clips).map(([k, c]) => [k, I.mixer.clipAction(c)])); }
   if (art.info.cloth) I.cloth = new Cloth(I);
-  play(anim); const b = art.body.boundingBox, h = b.max.y - b.min.y; I.h = h;
+  play(anim); const b = art.body.boundingBox, h = real ? 1.84 : b.max.y - b.min.y; I.h = h;
   sun.position.set(h * 1.2, h * 2, h * 1.6); Object.assign(sun.shadow.camera, { left: -h * 1.2, right: h * 1.2, top: h * 1.2, bottom: -h * 1.2, near: 0.01, far: h * 8 }); sun.shadow.camera.updateProjectionMatrix();
   info.textContent = `${n}: ${art.body.attributes.position.count} points, ${art.body.index.count / 3 | 0} triangles, ${art.hair ? art.hair.index.count / 3 : 0} hair, ${art.ms} ms`;
   ui.querySelectorAll('.m').forEach(e => e.classList.toggle('on', e.textContent === n));
@@ -32,7 +33,7 @@ function view(yaw = 0.5, dist = 2.6, h = 0.55, ty = 0.5, fov = 35) { const H = c
 for (const n of Object.keys(DEFS)) { const b = document.createElement('button'); b.className = 'm'; b.textContent = n; b.onclick = () => show(n).then(() => view()); ui.append(b); }
 for (const n of ['Idle', 'Walk', 'Run', 'Attack', 'Hit', 'Death', 'Roll', 'Jump']) { const b = document.createElement('button'); b.textContent = n; b.style.background = '#345'; b.onclick = () => play(n); ui.append(b); }
 await show(name); view();
-function step(dt) { cur.mixer?.update(dt); cur.cloth?.step(dt); cur.tick?.(dt); }
+function step(dt) { cur.mixer?.update(dt); cur.cloth?.step(dt); cur.tick?.(dt); cur.blink?.(dt); }
 renderer.setAnimationLoop(() => { const dt = Math.min(0.05, clock.getDelta()); if (!frozen) step(dt); ctl.update(); renderer.render(scene, camera); });
 // draw a contact sheet: several moments / angles in one picture
 window.__lab = { show, play, view, step, THREE, scene, camera, renderer, get cur() { return cur; }, freeze: v => (frozen = v),
