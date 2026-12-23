@@ -47,7 +47,7 @@ export function setupEncounters(G) {
   {
     const def = BOSSES[0], st = { name: 'Idle', t0: 0 }, m = makeCentaur(st); m.st = st;
     const S = m.obj.scale.x; // 5.6, set in makeCentaur
-    const b = shell(def, m, { hp: 1200, key: 'centaur', reach: 15.5 });
+    const b = shell(def, m, { hp: 1800, key: 'centaur', reach: 15.5 });
     b.home = def.pos.clone();
     b.reset = () => { b.pos = def.pos.clone().add(new V3(0, 0, -12)); b.yaw = 0; b.speed = 0; b.act = null; m.set('Idle', 0); st.spearOut = true; };
     b.reset();
@@ -121,7 +121,7 @@ export function setupEncounters(G) {
       m.obj.position.copy(b.pos); m.obj.rotation.y = b.yaw; m.speed = b.speed; m.look = eye();
       m.tick(t);
     };
-    b.lines = { wake: 'The Centaur! Watch the spear: when he rears back, roll.', phase2: 'He is angry now. Faster, and he throws that spear.', win: 'The Centaur falls! A purple spirit-dragon was bound to him. Vex is yours now. Say "come Vex".' };
+    b.lines = { wake: 'The Centaur! Beware his spear. When he rears back... roll!', phase2: 'Now his blood is up! He is swifter, and he will cast that spear at thee.', win: 'The Centaur is fallen! A purple spirit, bound to him by dark magic, is free at last. Vex is thine now. Say, "come Vex".' };
     bosses.push(b);
   }
 
@@ -129,7 +129,7 @@ export function setupEncounters(G) {
   {
     const def = BOSSES[1], st = { name: 'Idle', t0: 0 }, m = makeHydra(st); m.st = st;
     const S = 1.6; m.obj.scale.setScalar(S);
-    const b = shell(def, m, { hp: 1400, key: 'hydra' });
+    const b = shell(def, m, { hp: 2100, key: 'hydra' });
     const ring = () => def.r + 8 + (b.out ?? 0); // out: pushed back into the lake by Sparks
     b.reset = () => { b.ang = 0; b.out = 0; b.dive = 0; b.act = null; b.headsLost = 0; m.revive(); m.set('Idle', 0); place(); };
     const place = () => { b.pos = def.pos.clone().add(new V3(Math.sin(b.ang) * ring(), -0.6, Math.cos(b.ang) * ring())); b.yaw = b.ang + Math.PI; };
@@ -146,7 +146,7 @@ export function setupEncounters(G) {
       while (b.headsLost < Math.min(4, lost)) {
         const order = [2, 0, 4, 1, 3], n = order[b.headsLost++];
         m.killHead(n, t); fire.burst(m.headPos(n), 0.8, 80);
-        if (b.headsLost === 1) G.wizard('Burned! A cut head grows back, but a burned one does not.');
+        if (b.headsLost === 1) G.wizard('Burned! A severed head grows back. But a burned one... never.');
       }
     };
     b.think = (t, dt, toP, d) => {
@@ -206,14 +206,14 @@ export function setupEncounters(G) {
       m.obj.position.copy(b.pos); m.obj.rotation.y = b.yaw; m.look = eye();
       m.tick(t);
     };
-    b.lines = { wake: 'The Hydra! When she dives, get away from the edge.', phase2: 'Half her heads are ash. She is getting desperate.', win: 'The Hydra sinks! A green spirit-dragon rises from the lake. Lumi is yours now. Say "come Lumi".' };
+    b.lines = { wake: 'The Hydra! When she dives beneath the water, flee from the edge!', phase2: 'Half her heads are ash! Now she fights in despair. Stand fast!', win: 'The Hydra sinks into the deep! And lo, a green spirit rises from the lake. Lumi is thine now. Say, "come Lumi".' };
     bosses.push(b);
   }
 
   // ====== Dragon ======
   {
     const def = BOSSES[2], st = { name: 'Idle', t0: 0 }, m = makeDragon(st); m.st = st;
-    const b = shell(def, m, { hp: 1900, key: 'dragon' });
+    const b = shell(def, m, { hp: 2850, key: 'dragon' });
     b.reset = () => { b.pos = def.pos.clone().add(new V3(0, 0, -15)); b.alt = 0; b.yaw = 0; b.vel = new V3(); b.act = null; b.orbit = 0; m.set('Idle', 0); };
     b.reset();
     b.locked = () => !(save.bosses.includes('centaur') && save.bosses.includes('hydra'));
@@ -278,7 +278,7 @@ export function setupEncounters(G) {
       m.obj.position.set(b.pos.x, g0 + b.alt, b.pos.z); m.obj.rotation.y = b.yaw; m.alt = b.alt; m.fly = b.phase === 2 && !(b.tired && b.alt < 2.5); m.speed = b.vel.length(); m.look = eye();
       m.tick(t, g0);
     };
-    b.lines = { wake: 'The Dragon. The last flame. When it rears up, get out of the way of its breath.', phase2: 'It takes to the sky! Keep moving, fire rains from above.', win: 'The Dragon is down! You did it, apprentice. You are not lost any more.' };
+    b.lines = { wake: 'The Dragon... the last flame of the old world. When it rears up, flee from its breath!', phase2: 'It taketh to the sky! Keep moving, for fire shall rain from above!', win: 'The Dragon is slain! Thou hast done it, my apprentice. Thou art lost... no more.' };
     bosses.push(b);
   }
 
@@ -334,7 +334,7 @@ export function setupEncounters(G) {
       if (b.state === 'dormant') {
         if (save.bosses.includes(b.key)) continue;
         if (dIn < b.def.r && !player.dead) {
-          if (b.locked?.()) { if (!b.warned) { b.warned = true; G.wizard('Something ancient sleeps here. Beat the Centaur and the Hydra first.'); } continue; }
+          if (b.locked?.()) { if (!b.warned) { b.warned = true; G.wizard('Something ancient sleepeth here. First, best the Centaur and the Hydra.'); } continue; }
           wake(b, t);
         } else if (dIn > b.def.r + 30) b.warned = false;
         continue;
@@ -396,7 +396,7 @@ export function setupEncounters(G) {
     p.obj = p.make(); p.obj.visible = false; scene.add(p.obj);
     p.state = 'away'; p.hp = p.maxHp; p.ult = 0; p.cd = 0; p.deadUntil = 0; p.pos = new V3(); p.s = 0;
   }
-  const shieldMax = 30;
+  const shieldMax = 23, PET_HEAL = 1.5; // health a pet gets back each second, out of battle
   player.shield = 0;
   const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 40, 28), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uA: { value: 0 }, uT: { value: 0 }, uN: { value: noiseTex } }, vertexShader: 'varying vec3 vN, vV, vP; void main() { vP = position; vN = normalMatrix * normal; vec4 m = modelViewMatrix * vec4(position, 1.); vV = -m.xyz; gl_Position = projectionMatrix * m; }', fragmentShader: 'uniform float uA, uT; uniform sampler2D uN; varying vec3 vN, vV, vP; void main() { float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.6), n = texture2D(uN, vP.xy * .35 + vec2(uT * .04, uT * .1)).r; gl_FragColor = vec4(vec3(.16, .95, .48) * (f * (.5 + n) + smoothstep(.62, .8, n) * .07) * uA, 1.); }' }));
   bubble.renderOrder = 4; scene.add(bubble);
@@ -426,7 +426,7 @@ export function setupEncounters(G) {
     if (!tg) return false;
     play(p.obj, "Attack", 0.15, true); p.lockT = t + 0.7; p.aim = tg.c.clone();
     const r = big ? 0.75 : 0.17, mesh = coreMesh(r, p.color.getHex()); scene.add(mesh); sfx(big ? 'boom' : 'bolt', from, 0.5);
-    projs.push({ kind: big ? 'orb' : 'petbolt', friendly: true, pos: from, vel: tg.c.clone().sub(from).normalize().multiplyScalar(big ? 13 : 24), life: big ? 6 : 2.5, dmg: big ? 160 : (p.key === 'vex' ? 9 : 6), r, mesh, color: p.color, homing: tg, aoe: big ? 6 : 0 });
+    projs.push({ kind: big ? 'orb' : 'petbolt', friendly: true, pos: from, vel: tg.c.clone().sub(from).normalize().multiplyScalar(big ? 13 : 24), life: big ? 6 : 2.5, dmg: big ? 123 : (p.key === 'vex' ? 9 : 6), r, mesh, color: p.color, homing: tg, aoe: big ? 6 : 0 });
     return true;
   }
   function ultimate(p, t) {
@@ -442,7 +442,7 @@ export function setupEncounters(G) {
   }
   function petHit(p, dmg) { const t = G.now();
     if (p.state !== 'here') return;
-    p.hp -= dmg; flash(p.obj, 0.5); sfx('pain', p.pos, 1, p.key);
+    p.hp -= dmg; p.hitT = t; flash(p.obj, 0.5); sfx('pain', p.pos, 1, p.key);
     if (p.hp <= 0) {
       p.hp = 0; p.state = 'dying'; p.t0 = t; play(p.obj, 'Death', 0.2, true);
       p.deadUntil = t + 300;
@@ -450,8 +450,11 @@ export function setupEncounters(G) {
     }
   }
   function stepPets(dt, t) {
+    if (pets.lumi.state !== 'here') player.shield = 0; // the shield is hers: it goes when she goes
+    const calm = !active && !G.fighting() && t - player.lastHurt > 5;
     for (const p of Object.values(pets)) {
       if (!save.pets[p.key]) continue;
+      if (calm && p.hp > 0 && t - (p.hitT ?? -99) > 5) p.hp = Math.min(p.maxHp, p.hp + PET_HEAL * dt);
       if (p.state === 'away') { if (t >= p.deadUntil && p.hp <= 0) p.hp = p.maxHp; continue; }
       const want = shoulder(p, t);
       if (p.state === 'coming') {
@@ -464,7 +467,7 @@ export function setupEncounters(G) {
         p.ult = Math.min(1, p.ult + dt / p.ultFull);
         p.cd -= dt;
         if (p.key === 'vex' && p.cd <= 0) { p.cd = petShoot(p, t) ? 1.6 : 0.4; }
-        if (p.key === 'lumi' && t - player.lastHurt > 2.5) player.shield = Math.min(shieldMax, player.shield + 3 * dt);
+        if (p.key === 'lumi' && t - player.lastHurt > 2.5) player.shield = Math.min(shieldMax, player.shield + 2.3 * dt);
         if (!(p.lockT > t)) play(p.obj, 'Idle', 0.3);
       } else if (p.state === 'leaving' || p.state === 'dying') {
         const k = clamp01((t - p.t0) / 1.3);

@@ -62,7 +62,8 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks (throws enemi
   dives and comes up somewhere else; every 20% of health burns away a head), Dragon (bite, fire
   breath; phase 2 flies, circles, breathes and rains fireballs). Needs Centaur + Hydra first.
 - Pets: Vex (from the Centaur) shoots small purple bolts, ultimate = big homing orb.
-  Lumi (from the Hydra) builds a shield on you, ultimate = full heal. Pets die and come back after 5 min.
+  Lumi (from the Hydra) builds a shield on you, ultimate = full heal. The shield goes when Lumi goes. Pets heal
+  slowly out of battle; when beaten they come back after 5 min.
 - Graphics: Automatic, Low, Medium or High in the settings.
 - Credits: the world, monsters and clothes are original and made by code. All human, elf and dwarf heads and hands were made in
   Blender with MPFB and the CC0 MakeHuman system assets (free to use). Libraries: three.js, MediaPipe.
