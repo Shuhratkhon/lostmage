@@ -65,7 +65,7 @@ const _p = new V3();
 export const detail = { near: 14, cloth: 22, anim: 70 };
 export function animate(dt, eye) {
   for (const g of living) {
-    if (!g.visible || !g.parent) continue;
+    if (!g.visible || !g.parent || g.userData.solo) continue;
     const u = g.userData, d = g.getWorldPosition(_p).distanceTo(eye);
     u.I.setFar?.(d > detail.near * Math.max(1, u.near ?? 1));
     // far creatures animate at half rate
@@ -75,6 +75,9 @@ export function animate(dt, eye) {
     if (u.hit > 0) flash(g, Math.max(0, u.hit - h * 3.2));
   }
 }
+
+// one creature that is drawn on its own (the wizard's portrait), always at full rate
+export function animateOne(g, dt) { const u = g.userData; u.t += dt; u.mixer?.update(dt); u.I.blink?.(dt); }
 
 function fairyWings(I) {
   const b = I.bones; let p = Math.random() * 6;

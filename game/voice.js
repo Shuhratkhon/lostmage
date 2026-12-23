@@ -26,7 +26,7 @@ export function say(text, done) {
   setTimeout(next, 80); // Chrome drops a line spoken right after cancel()
   }
 }
-let heardLevel = 0, recorded = false, mt = 0; export function mouthTick(dt) { mt += dt; const w = mouth.on && recorded ? heardLevel : mouth.on ? 0.25 + 0.75 * Math.abs(Math.sin(mt * 9.5) * Math.sin(mt * 5.7 + 1)) : 0; mouth.v += (w - mouth.v) * (1 - Math.exp(-dt * 22)); return mouth.v; }
+let heardLevel = 0, recorded = false, mt = 0; export function mouthTick(dt) { mt += dt; const w = mouth.on && recorded ? heardLevel : mouth.on ? 0.25 + 0.75 * Math.abs(Math.sin(mt * 9.5) * Math.sin(mt * 5.7 + 1)) : 0; mouth.v += (w - mouth.v) * (1 - Math.exp(-dt * 15)); return mouth.v; }
 
 // ---------- listening ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition; export const canListen = !!SR; let rec = null, want = false, fails = 0; export const ears = { on: false, blocked: false };

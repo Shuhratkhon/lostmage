@@ -1,6 +1,6 @@
 // LostMage: the game. Webcam body = movement, hands = fire spells, voice = commands.
 import * as THREE from 'three';
-import { need, loaded, person, MALE, FEMALE, ELVES, MOBS, play, pace, flash, animate, dispose, creature, castPose, castEnd, follow } from './models.js';
+import { need, loaded, person, MALE, FEMALE, ELVES, MOBS, play, pace, flash, animate, animateOne, dispose, creature, castPose, castEnd, follow } from './models.js';
 import { buildWorld, landReady, heightAt, groundAt, steepAt, STEEP, findWays, canReturn, districtAt, platformAt, pushOut, drawMapImage, BOSSES, SPAWN, EDGE, WATER, SIZE, LAKE_AT, SUN } from './world.js';
 import { Tracker, sens } from './tracking.js';
 import { Fire, makeBeam, coreMesh } from './fx.js';
@@ -12,7 +12,7 @@ import * as voice from './voice.js';
 const { sfx } = snd, V3 = THREE.Vector3, $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), rand = (a, b) => a + Math.random() * (b - a);
 
 // ---------- save ----------
-const SAVE_KEY = 'lostmage.save.v1', save = Object.assign({ gender: null, spell: null, x: SPAWN.x, z: SPAWN.z, yaw: Math.PI, bosses: [], seen: {} }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
+const SAVE_KEY = 'lostmage.save.v1', save = Object.assign({ gender: null, spell: null, bosses: [], seen: {} }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
 save.settings = Object.assign({ walk: 1, turn: 1, jump: 1, roll: 1, dead: 1, camDist: 5.2, camHeight: 2.2, preview: true, flipTurn: false, wizVoice: true, pad: true, sfx: 0.8, music: 0.35, gfx: 'auto', voiceName: '' }, save.settings); const set = save.settings; if (!set.v2) { set.v2 = true; set.voiceName = ''; } Object.assign(sens, set); snd.levels.sfx = set.sfx; snd.levels.music = set.music; voice.choose(set.voiceName);
 const store = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
 
@@ -22,7 +22,7 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(55, innerW
 const clock = { elapsedTime: 0 }; let world = null, mapImg = null, phase = 'load', paused = false, shake = 0;
 
 // ---------- player ----------
-const player = { obj: null, pos: new V3(save.x, 0, save.z), yaw: save.yaw, vy: 0, onGround: true, hp: 100, maxHp: 100, lastHurt: -99, dead: false, rollT: -9, lockT: 0, speed: 0, turnV: 0, stepAt: 0, fist: { L: null, R: null } };
+const player = { obj: null, pos: new V3(SPAWN.x, 0, SPAWN.z), yaw: Math.PI, vy: 0, onGround: true, hp: 100, maxHp: 100, lastHurt: -99, dead: false, rollT: -9, lockT: 0, speed: 0, turnV: 0, stepAt: 0, fist: { L: null, R: null } };
 function makePlayer(g) { if (player.obj?.name === (g === 'female' ? FEMALE : MALE)) return; if (player.obj) dispose(player.obj); player.obj = person(g === 'female' ? FEMALE : MALE); player.obj.userData.near = 3; for (const s of ['L', 'R']) player.fist[s] = player.obj.getObjectByName('Fist' + s); scene.add(player.obj); }
 const fwdOf = yaw => new V3(Math.sin(yaw), 0, Math.cos(yaw)), rightOf = yaw => new V3(-Math.cos(yaw), 0, Math.sin(yaw)), chest = () => player.pos.clone().add(new V3(0, 1.2, 0));
 function fistPos(s) { const b = player.fist[s]; return b ? b.localToWorld(new V3((s === 'L' ? 1 : -1) * 0.05, -0.07, 0.03)) : chest(); }
@@ -94,8 +94,11 @@ let wizQ = [], wizBusy = false, lastLine = LINES.help; function wizard(text) { i
 function nextWiz() { const text = wizQ.shift(); if (!text) { wizBusy = false; return; } wizBusy = true; lastLine = text; $('wizText').textContent = text; $('wizard').classList.add('in'); if (portrait) portrait.obj.visible = true; let read = false, said = false; const close = () => { if (!read || !said) return; $('wizard').classList.remove('in'); setTimeout(() => { if (portrait && !$('wizard').classList.contains('in')) portrait.obj.visible = false; nextWiz(); }, 650); }; setTimeout(() => { read = true; close(); }, 1900 + text.length * 42); if (set.wizVoice) voice.say(text, () => { said = true; setTimeout(close, 250); }); else { said = true; } }
 // his face: the real 3D wizard, drawn in the corner while he talks
 let portrait = null;
-function makePortrait() { const s = new THREE.Scene(), o = creature('wizard', { cull: false, noCloth: true }), c = new THREE.PerspectiveCamera(24, 1, 0.05, 10), k = new THREE.DirectionalLight(0xffd9a8, 3.6), r = new THREE.DirectionalLight(0x86a8ff, 2.2); k.position.set(1.2, 1, 1.6); r.position.set(-1.6, 0.8, -1); s.environment = scene.environment; s.background = new THREE.Color(0x1a1b24); s.add(o, k, k.target, r, r.target); o.userData.near = 1e5; o.visible = false; portrait = { s, o, obj: o, c, b: o.userData.I.bones, t: 0 }; }
-function drawPortrait(dt) { const w = $('wizFace'), p = portrait; if (!p?.obj.visible) return; const q = w.getBoundingClientRect(); if (q.right < 4) return; p.t += dt; const m = voice.mouthTick(dt), H = p.b.Head, J = p.b.Jaw; J.rotation.x += m * 0.3; H.rotation.x += Math.sin(p.t * 2.1) * 0.03 - m * 0.05; H.rotation.y += Math.sin(p.t * 0.9) * 0.1; H.rotation.z += Math.sin(p.t * 1.3) * 0.04; p.obj.updateMatrixWorld(true); const h = H.getWorldPosition(new V3()); p.c.position.set(h.x + 0.32, h.y + 0.1, h.z + 1.32); p.c.lookAt(h.x, h.y + 0.045, h.z + 0.02); const y = innerHeight - q.bottom, a = renderer.autoClear; renderer.setRenderTarget(null); renderer.setViewport(q.left, y, q.width, q.height); renderer.setScissor(q.left, y, q.width, q.height); renderer.setScissorTest(true); const sh = renderer.shadowMap.enabled; renderer.shadowMap.autoUpdate = false; renderer.render(p.s, p.c); renderer.shadowMap.autoUpdate = true; renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.autoClear = a; }
+function makePortrait() { const s = new THREE.Scene(), o = creature('wizard', { cull: false, noCloth: true }), c = new THREE.PerspectiveCamera(24, 1, 0.05, 10), k = new THREE.DirectionalLight(0xffd9a8, 3.6), r = new THREE.DirectionalLight(0x86a8ff, 2.2); k.position.set(1.2, 1, 1.6); r.position.set(-1.6, 0.8, -1); s.environment = scene.environment; s.background = new THREE.Color(0x1a1b24); s.add(o, k, k.target, r, r.target); o.userData.solo = true; o.visible = false; const b = o.userData.I.bones;
+  // drawn three times larger than shown, then made smaller: smooth edges on hair and hat
+  const rt = new THREE.WebGLRenderTarget(384, 384, { type: THREE.HalfFloatType, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), qs = new THREE.Scene(), qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); qs.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: rt.texture, depthTest: false, depthWrite: false })));
+  portrait = { s, o, obj: o, c, b, t: 0, rt, qs, qc, rest: [b.Head, b.Jaw].map(q => [q, q.quaternion.clone()]) }; }
+function drawPortrait(dt) { const w = $('wizFace'), p = portrait; if (!p?.obj.visible) return; const q = w.getBoundingClientRect(); if (q.right < 4) return; p.t += dt; const m = voice.mouthTick(dt), H = p.b.Head, J = p.b.Jaw; for (const [q, r] of p.rest) q.quaternion.copy(r); /* take off what was added last frame */ animateOne(p.obj, dt); for (const [q, r] of p.rest) r.copy(q.quaternion); J.rotation.x += m * 0.3; H.rotation.x += Math.sin(p.t * 2.1) * 0.03 - m * 0.05; H.rotation.y += Math.sin(p.t * 0.9) * 0.1; H.rotation.z += Math.sin(p.t * 1.3) * 0.04; p.obj.updateMatrixWorld(true); const h = H.getWorldPosition(new V3()); p.c.position.set(h.x + 0.32, h.y + 0.1, h.z + 1.32); p.c.lookAt(h.x, h.y + 0.045, h.z + 0.02); const y = innerHeight - q.bottom, a = renderer.autoClear; const sa = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(p.rt); renderer.render(p.s, p.c); renderer.shadowMap.autoUpdate = sa; renderer.setRenderTarget(null); renderer.setViewport(q.left, y, q.width, q.height); renderer.setScissor(q.left, y, q.width, q.height); renderer.setScissorTest(true); renderer.render(p.qs, p.qc); renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.autoClear = a; }
 const pop = (e, text) => { if (text !== undefined) e.textContent = text; e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); }, toast = s => pop($('toast'), s), banner = (s, sub = '') => { $('bannerT').textContent = s; $('bannerS').textContent = sub; pop($('banner')); };
 
 // ---------- voice commands ----------
@@ -147,7 +150,7 @@ function placeCamera(dt, snap) {
 }
 
 // ---------- main loop ----------
-let lastDistrict = null, saveT = 0, prevMs = performance.now();
+let lastDistrict = null, prevMs = performance.now();
 function loop(ms) {
   requestAnimationFrame(loop); const raw = ms - prevMs; prevMs = ms; if (phase === 'load') return; const dt = clamp(raw / 1000, 0.001, 0.05); look.watch(raw); if (!paused) clock.elapsedTime += dt; const t = clock.elapsedTime, ctl = tracker ? tracker.update(performance.now()) : { walk: 0, turn: 0, events: [] };
   if (phase === 'calibrate') { const p = tracker.calibrate(dt); $('calibRing').style.setProperty('--p', p); $('calibMsg').textContent = tracker.out.seen ? tracker.calMsg ?? '' : 'Move back until your head and shoulders are in view'; tracker.drawPreview($('calibCam').getContext('2d'), 480, 270); if (p >= 1) { sfx('magic', player.pos); afterCalib(); } }
@@ -204,7 +207,7 @@ function step(dt, t, ctl) {
   for (const c of camps) { if (!loaded(c.kind)) continue; const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z); if (!c.active && d < 85 && t - c.clearedAt > 45) spawnCamp(c, t); if (c.active && d > 130) { [...c.mobs].forEach(despawn); c.active = false; } if (c.active && !c.mobs.length) { c.active = false; c.clearedAt = t; } } for (const m of [...mobs]) mobStep(m, dt, t);
   for (const e of elves) { const d = e.obj.position.distanceTo(player.pos), a = d < 12 ? Math.atan2(player.pos.x - e.obj.position.x, player.pos.z - e.obj.position.z) : e.yaw, q = a - e.obj.rotation.y; e.obj.rotation.y += Math.atan2(Math.sin(q), Math.cos(q)) * (1 - Math.exp(-dt * 3)); if (!e.met && d < 7) { e.met = true; if (!save.seen.elf) { save.seen.elf = true; store(); wizard(LINES.elf); } } }
   const dn = districtAt(player.pos.x, player.pos.z); if (dn !== lastDistrict && !enc.busy()) { banner(dn, { Mountains: 'Land of the Centaur', Swamps: 'Land of the Hydra', Valleys: 'Land of the Dragon', Meadow: 'Where the lost begin' }[dn]); if (!save.seen['d_' + dn]) { save.seen['d_' + dn] = true; store(); wizard(LINES[dn]); } lastDistrict = dn; }
-  enc.step(dt, t); for (const r of [...ripples]) r.tick(dt); saveT += dt; if (saveT > 4 && !player.dead) { saveT = 0; save.x = player.pos.x; save.z = player.pos.z; save.yaw = player.yaw; store(); }
+  enc.step(dt, t); for (const r of [...ripples]) r.tick(dt);
 }
 
 // ---------- mob brains ----------
@@ -235,7 +238,7 @@ const none = () => { }; let enc = { targets: () => [], absorb: d => d, respawnPo
 // ---------- loading ----------
 progress.on = k => { const e = $('loadBar'); if (e) { const v = Math.max(+(e.dataset.v ?? 0), Math.min(1, k)); e.dataset.v = v; e.style.width = v * 100 + '%'; } };
 async function load() {
-  const msg = s => ($('loadMsg').textContent = s); msg('Raising the mountains...'); const first = need(MALE, FEMALE); need('wizard'); world = await buildWorld(scene, renderer); findWays(); msg('Waking the mages...'); await Promise.all([first, detailReady]); mapImg = drawMapImage(640); placeCamps(); makePlayer(gender); player.pos.y = groundAt(player.pos.x, player.pos.z); findMenuSpot(); seat(menuPos); placeCamera(0, true); world.tick(0, menuPos, camera.position); look.render(0); phase = 'menu'; $('loadBox').hidden = true; $('startRow').hidden = false; prevMs = performance.now();
+  const msg = s => ($('loadMsg').textContent = s); msg('Raising the mountains...'); const first = need(MALE, FEMALE); need('wizard'); world = await buildWorld(scene, renderer); findWays(); msg('Waking the mages...'); await Promise.all([first, detailReady]); mapImg = drawMapImage(640); placeCamps(); makePlayer(gender); player.pos.y = groundAt(player.pos.x, player.pos.z); findMenuSpot(); player.pos.copy(menuPos); /* every visit starts here, in the middle of the map */ seat(menuPos); placeCamera(0, true); world.tick(0, menuPos, camera.position); look.render(0); phase = 'menu'; $('loadBox').hidden = true; $('startRow').hidden = false; prevMs = performance.now();
   await need('wizard'); makePortrait(); await need(...ELVES); placeElves(); await need('goblin', 'fairy', 'dwarf', 'orc', 'golem', 'troll'); await need('vex', 'lumi', 'centaur', 'spear', 'hydraBody', 'hydraNeck', 'dragon'); player.shield = 0; enc = setupEncounters({ scene, fire, player, save, store, fwdOf, chest, targets, hurtPlayer, wizard, banner, toast, rippleAt, shake: k => (shake = Math.min(1, shake + k)), now: () => clock.elapsedTime }); window.__game.enc = enc; window.__game.ready = true;
 }
 requestAnimationFrame(loop);

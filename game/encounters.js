@@ -1,6 +1,6 @@
 // Boss fights and pets.
 // Bosses: wake when you step into their arena, fight in two phases (phase 2 at 50% HP),
-// vanish and heal if you leave, and stay beaten once beaten. Every attack has a clear,
+// get tired after a few attacks, vanish and heal the moment you leave their area, and stay beaten once beaten. Every attack has a clear,
 // smooth wind-up you can read and dodge (roll), and all movement is eased.
 // Pets: Vex (from the Centaur) and Lumi (from the Hydra), called by voice.
 import * as THREE from 'three';
@@ -24,13 +24,17 @@ export function setupEncounters(G) {
   save.pets = save.pets ?? {};
   const projs = [], zones = makeZones(scene); // zones: grey areas where the next hit will land
   bossFx.dust = (p, s) => fire.dust(p, s); bossFx.splash = (p, s) => splash(p, s); bossFx.sound = (n, p, k) => sfx(n, p.clone(), k, n === 'screech' ? undefined : undefined); bossFx.shake = k => G.shake(k);
+  // Bosses live on their own clock, a little slower than the real one: every move, wind-up and
+  // step slows down together. After ATTACKS attacks they are tired and stand still for a while.
+  const SLOW = 0.85, ATTACKS = 3, REST = 5, HITS = new Set(['thrust', 'throw', 'dash', 'spit', 'slam', 'dive', 'bite', 'breath', 'volley']);
+  const hurtMage = (dmg, src, cont) => G.hurtPlayer(dmg, G.now(), src, cont);
   const eye = () => player.pos.clone().add(new V3(0, 1.3, 0)), glow = (b, k) => b.skins.forEach(o => flash(o, k));
 
   // ---------- generic boss shell ----------
   function shell(def, model, extra) {
     const b = {
       def, model, st: model.st, hp: 1, maxHp: extra.hp, phase: 1, state: 'dormant', t0: 0, act: null, actT: 0, next: 0,
-      speed: 0, yaw: 0, hitCd: 0, skins: model.necks ? [model.B.children[0], ...model.necks.map(n => n.c)] : [model.obj], ...extra,
+      speed: 0, yaw: 0, hitCd: 0, clock: 0, used: 0, tired: 0, away: 0, skins: model.necks ? [model.B.children[0], ...model.necks.map(n => n.c)] : [model.obj], ...extra,
     };
     b.hp = b.maxHp;
     model.obj.visible = false;
@@ -52,7 +56,7 @@ export function setupEncounters(G) {
       return [{ c: p.clone().add(new V3(0, 1.2 * S, 0)).addScaledVector(f, -0.3 * S), r: 0.75 * S }, { c: p.clone().add(new V3(0, 2.1 * S, 0)).addScaledVector(f, 0.45 * S), r: 0.5 * S }];
     };
     b.think = (t, dt, toP, d) => {
-      const fast = b.phase === 2 ? 0.7 : 1;
+      const fast = b.phase === 2 ? 0.82 : 1;
       if (b.act) return;
       if (t < b.next) return;
       if (d < 13.5) b.act = { kind: 'thrust', t0: t };
@@ -66,16 +70,17 @@ export function setupEncounters(G) {
     b.run = (t, dt, toP, d) => {
       const a = b.act, f = b.actFast ?? 1;
       let want = 0, face = Math.atan2(toP.x, toP.z), turn = 3;
-      if (!a) { m.set(d > 14 ? 'Walk' : 'Idle', t); want = d > 14 ? 4 : 0; }
+      if (b.tired) { m.set('Tired', t); turn = 0.8; }
+      else if (!a) { m.set(d > 14 ? 'Walk' : 'Idle', t); want = d > 14 ? 4 : 0; }
       else if (a.kind === 'approach') {
         want = b.phase === 2 ? 7 : 5; m.set(want > 6 ? 'Run' : 'Walk', t);
         if (d < 13 || t - a.t0 > 3) { b.act = null; b.next = t + 0.2; }
       } else if (a.kind === 'thrust') {
         const wind = 0.75 * f, el = t - a.t0; if (!a.hit) zones.box('thrust', b.pos, new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), b.reach + (el < wind ? 0.5 : 0), 2.5, el / wind);
         if (el < wind) { m.set('Windup', t); turn = 4; }
-        else if (el < wind + 0.55) { m.set('Attack', t); turn = 0; want = el < wind + 0.22 ? 9 : 0; if (!a.hit && el > wind + 0.18) { a.hit = true; sfx('swing', b.pos, 2.4); G.shake(0.15); const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)); const along = v.dot(fw), side = v.clone().addScaledVector(fw, -along).length(); if (along > 0 && along < b.reach && side < 2.5) G.hurtPlayer(22, t, 'spear'); hurtPets(b.pos.clone().addScaledVector(fw, 8), 4, 15, t); } }
+        else if (el < wind + 0.55) { m.set('Attack', t); turn = 0; want = el < wind + 0.22 ? 9 : 0; if (!a.hit && el > wind + 0.18) { a.hit = true; sfx('swing', b.pos, 2.4); G.shake(0.15); const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)); const along = v.dot(fw), side = v.clone().addScaledVector(fw, -along).length(); if (along > 0 && along < b.reach && side < 2.5) hurtMage(22, 'spear'); hurtPets(b.pos.clone().addScaledVector(fw, 8), 4, 15, t); } }
         else if (el < wind + 1.2) { m.set('Idle', t); turn = 1.5; }
-        else { b.act = null; b.next = t + 0.5 * f; }
+        else { b.act = null; b.next = t + 1.1 * f; }
       } else if (a.kind === 'dash') {
         const wind = 0.95 * f, el = t - a.t0; if (!a.hit && (el < wind || !a.dir || b.speed > 8 || b.pos.distanceTo(a.from) < 4)) { const w = dashWay(a, d); zones.run('dash', w.from, w.dir, w.len, 5, el / wind); }
         if (el < wind) { m.set('Windup', t); turn = 5; if (Math.random() < dt * 5) fire.dust(b.pos.clone().add(new V3(rand(-2, 2), 0.2, rand(-2, 2))), 1.2); }
@@ -85,9 +90,9 @@ export function setupEncounters(G) {
           const gone = b.pos.distanceTo(a.from);
           want = gone < a.len - 6 ? (b.phase === 2 ? 26 : 22) : 0; // eases down near the end
           m.set(b.speed > 3 ? 'Run' : 'Idle', t);
-          if (!a.hit) { const v = flat(player.pos).sub(flat(b.pos)); if (v.length() < 5 && b.speed > 8) { a.hit = true; G.hurtPlayer(30, t, 'dash'); } }
+          if (!a.hit) { const v = flat(player.pos).sub(flat(b.pos)); if (v.length() < 5 && b.speed > 8) { a.hit = true; hurtMage(30, 'dash'); } }
           hurtPets(b.pos, 5, 20, t);
-          if ((gone >= a.len - 6 && b.speed < 1) || el > wind + 3.5) { b.act = null; b.next = t + 0.9 * f; }
+          if ((gone >= a.len - 6 && b.speed < 1) || el > wind + 3.5) { b.act = null; b.next = t + 1.5 * f; }
           if (Math.random() < dt * 9) fire.dust(b.pos.clone().add(new V3(rand(-1.5, 1.5), 0.2, rand(-1.5, 1.5))), 1.6);
         }
       } else if (a.kind === 'throw') {
@@ -98,13 +103,13 @@ export function setupEncounters(G) {
           if (!a.thrown && el > wind + 0.2) {
             a.thrown = true; st.spearOut = false;
             const from = m.spearTip(), lead = player.pos.clone().add(new V3(0, 1, 0)).addScaledVector(G.fwdOf(player.yaw), player.speed * 0.5);
-            const vel = lead.sub(from).normalize().multiplyScalar(34);
+            const vel = lead.sub(from).normalize().multiplyScalar(30);
             const sp = creature('spear', { cull: false }); sp.scale.setScalar(5.6); sfx('swing', from, 3);
             scene.add(sp);
             projs.push({ kind: 'spear', pos: from, vel, life: 2.5, dmg: 20, r: 1.2, mesh: sp, align: true, zone: { key: 'spear', from: from.clone(), dir: vel.clone().normalize() } });
           }
         } else if (el < wind + 1.6) { m.set('Idle', t); }
-        else { st.spearOut = true; b.act = null; b.next = t + 0.6 * f; }
+        else { st.spearOut = true; b.act = null; b.next = t + 1.1 * f; }
       }
       b.speed = follow(b.speed, want, a?.kind === 'dash' ? 3.5 : 4, dt);
       b.yaw = angTo(b.yaw, face, turn, dt);
@@ -154,9 +159,9 @@ export function setupEncounters(G) {
       else b.act = { kind: 'spit', t0: t };
     };
     b.run = (t, dt) => {
-      const a = b.act, f = b.phase === 2 ? 0.75 : 1;
+      const a = b.act, f = b.phase === 2 ? 0.85 : 1;
       const alive = m.necks.map((nk, i) => i).filter(i => m.necks[i].deadAt < 0);
-      if (!a) m.set('Idle', t);
+      if (!a) m.set(b.tired ? 'Tired' : 'Idle', t);
       else if (a.kind === 'spit') {
         if (!a.heads) { a.heads = alive.sort(() => Math.random() - 0.5).slice(0, b.phase === 2 ? 3 : 2); m.attackHeads = a.heads; m.set('Idle', t); }
         const el = t - a.t0;
@@ -169,10 +174,10 @@ export function setupEncounters(G) {
             a.shot[h] = true;
             const from = m.mouthPos(h), to = player.pos.clone().add(new V3(0, 1, 0)).addScaledVector(G.fwdOf(player.yaw), player.speed * 0.4);
             const mesh = coreMesh(0.42, 0x3f9fc0); scene.add(mesh); sfx('splash', from, 0.6);
-            projs.push({ kind: 'water', pos: from, vel: to.sub(from).normalize().multiplyScalar(19), life: 3, dmg: 11, r: 0.9, mesh, color: new THREE.Color(0x9fdcff), zone: { key: 'spit' + h, from: from.clone(), dir: to.clone().normalize() } });
+            projs.push({ kind: 'water', pos: from, vel: to.sub(from).normalize().multiplyScalar(17), life: 3.3, dmg: 11, r: 0.9, mesh, color: new THREE.Color(0x9fdcff), zone: { key: 'spit' + h, from: from.clone(), dir: to.clone().normalize() } });
           }
         });
-        if (el > 1.5) { m.set('Idle', t); b.act = null; b.next = t + 1.3 * f; }
+        if (el > 1.5) { m.set('Idle', t); b.act = null; b.next = t + 1.7 * f; }
       } else if (a.kind === 'slam') {
         const el = t - a.t0;
         if (!a.started) { a.started = true; m.attackHeads = alive; m.set('Attack', t); sfx('growl', b.pos, 1, 'hydra'); }
@@ -180,10 +185,10 @@ export function setupEncounters(G) {
         if (!a.hit && el > 0.85) {
           a.hit = true; G.shake(0.5);
           splash(front, 1.6);
-          if (player.pos.distanceTo(front) < 9) G.hurtPlayer(24, t, 'slam');
+          if (player.pos.distanceTo(front) < 9) hurtMage(24, 'slam');
           hurtPets(front, 9, 18, t);
         }
-        if (el > 1.6) { m.set('Idle', t); b.act = null; b.next = t + 1.1 * f; }
+        if (el > 1.6) { m.set('Idle', t); b.act = null; b.next = t + 1.6 * f; }
       } else if (a.kind === 'dive') {
         const el = t - a.t0;
         if (!a.to) { a.to = b.ang + (Math.random() < 0.5 ? 1 : -1) * rand(1.6, 2.6); a.from = b.ang; splash(b.pos.clone().setY(0.2), 1.3); }
@@ -194,8 +199,8 @@ export function setupEncounters(G) {
           if (!a.up) { a.up = true; splash(b.pos.clone().setY(0.2), 2.2); }
           m.dive = 1 - smooth((el - 3.3) / 1.2);
           // the wave as it bursts out of the water
-          if (!a.hit && el > 3.7) { a.hit = true; const d = flat(player.pos).distanceTo(flat(b.pos)); if (d < 22) G.hurtPlayer(18, t, 'wave'); hurtPets(b.pos, 22, 12, t); G.shake(0.4); }
-        } else { m.dive = 0; b.act = null; b.lastDive = t; b.next = t + 0.6; }
+          if (!a.hit && el > 3.7) { a.hit = true; const d = flat(player.pos).distanceTo(flat(b.pos)); if (d < 22) hurtMage(18, 'wave'); hurtPets(b.pos, 22, 12, t); G.shake(0.4); }
+        } else { m.dive = 0; b.act = null; b.lastDive = t; b.next = t + 1.4; }
       }
       b.yaw = angTo(b.yaw, b.ang + Math.PI, 3, dt); if (b.out) { b.out = b.out < 0.02 ? 0 : b.out - Math.min(b.out, 1.6 * dt); const y = b.yaw; place(); b.yaw = y; }
       m.obj.position.copy(b.pos); m.obj.rotation.y = b.yaw; m.look = eye();
@@ -223,12 +228,13 @@ export function setupEncounters(G) {
       const a = b.act;
       const g0 = groundAt(b.pos.x, b.pos.z);
       let wantPos = null, face = Math.atan2(toP.x, toP.z), altWant = b.phase === 2 ? 14 : 0, turn = 2.5;
-      if (!a) { m.set(b.vel.length() > 1 ? 'Walk' : 'Idle', t); wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -20); }
+      if (b.tired) { m.set('Tired', t); altWant = 0; turn = 0.8; } // out of breath: it even has to land
+      else if (!a) { m.set(b.vel.length() > 1 ? 'Walk' : 'Idle', t); wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -20); }
       else if (a.kind === 'close') { m.set('Walk', t); wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -11); if (d < 12 || t - a.t0 > 4) { b.act = null; b.next = t + 0.2; } }
       else if (a.kind === 'bite') {
         const el = t - a.t0; m.set('Attack', t); turn = el < 0.45 ? 3 : 0; if (!a.hit) zones.box('bite', b.pos, new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), 13, 4.5, el / 0.68); if (el < 0.7 && d > 9) wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -8);
-        if (!a.hit && el > 0.68) { a.hit = true; sfx('swing', m.mouth(), 3); sfx('growl', m.mouth(), 1.4, 'dragon'); const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)), along = v.dot(fw); if (along > 0 && along < 13 && v.clone().addScaledVector(fw, -along).length() < 4.5) G.hurtPlayer(26, t, 'bite'); hurtPets(m.mouth(), 5, 18, t); }
-        if (el > 1.3) { m.set('Idle', t); b.act = null; b.next = t + 0.8; }
+        if (!a.hit && el > 0.68) { a.hit = true; sfx('swing', m.mouth(), 3); sfx('growl', m.mouth(), 1.4, 'dragon'); const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)), along = v.dot(fw); if (along > 0 && along < 13 && v.clone().addScaledVector(fw, -along).length() < 4.5) hurtMage(26, 'bite'); hurtPets(m.mouth(), 5, 18, t); }
+        if (el > 1.3) { m.set('Idle', t); b.act = null; b.next = t + 1.3; }
       } else if (a.kind === 'breath') {
         // rears up (0.7 s), then a stream of fire that sweeps after you slowly: outrun or roll through it
         const el = t - a.t0; m.set('Breath', t); turn = el < 0.7 ? 3 : 0.6;
@@ -243,9 +249,9 @@ export function setupEncounters(G) {
           for (let k = 0; k < 7 * ramp; k++) { const s = rand(22, 28), sp = 0.09; fire.add(mouth.x, mouth.y, mouth.z, (breathDir.x + rand(-sp, sp)) * s, (breathDir.y + rand(-sp, sp)) * s, (breathDir.z + rand(-sp, sp)) * s, rand(0.85, 1.05), rand(1.0, 2.0), 4); }
           // damage while you stand in the stream
           const v = player.pos.clone().add(new V3(0, 1, 0)).sub(mouth), along = v.dot(breathDir);
-          if (along > 0 && along < 28 && v.clone().addScaledVector(breathDir, -along).length() < 1.2 + along * 0.12) G.hurtPlayer(16 * dt, t, 'breath', true);
+          if (along > 0 && along < 28 && v.clone().addScaledVector(breathDir, -along).length() < 1.2 + along * 0.12) hurtMage(16 * dt, 'breath', true);
           hurtPetsLine(mouth, breathDir, 28, 22 * dt, t);
-        } else if (el > 3.1) { m.set('Idle', t); b.act = null; b.next = t + 1; }
+        } else if (el > 3.1) { m.set('Idle', t); b.act = null; b.next = t + 1.5; }
       } else if (a.kind === 'circle') {
         m.set('Run', t); b.orbit += dt * 0.45;
         wantPos = def.pos.clone().add(new V3(Math.sin(b.orbit) * 26, 0, Math.cos(b.orbit) * 26));
@@ -255,12 +261,12 @@ export function setupEncounters(G) {
         const el = t - a.t0; m.set('Breath', t); turn = 2;
         a.n = a.n ?? 0; a.off = a.off ?? [0, 1, 2].map(() => new V3(rand(-4, 4), 0, rand(-4, 4))); if (a.n < 3) zones.circle('ball' + a.n, player.pos.clone().add(a.off[a.n]), 5, (el - a.n * 0.45) / 0.8);
         if (el > 0.8 + a.n * 0.45 && a.n < 3) {
-          const from = m.mouth(), tgt = player.pos.clone().add(a.off[a.n]), T = 1.3; a.n++;
+          const from = m.mouth(), tgt = player.pos.clone().add(a.off[a.n]), T = 1.5; a.n++;
           const vel = tgt.clone().sub(from).divideScalar(T); vel.y += 0.5 * 18 * T;
           const mesh = coreMesh(0.6); scene.add(mesh); sfx('fireball', from);
           projs.push({ kind: 'fireball', pos: from, vel, g: 18, life: 4, dmg: 18, r: 1.2, mesh, aoe: 5, color: null, flame: 0.8, zone: { key: 'ball' + (a.n - 1), at: tgt.clone() } });
         }
-        if (el > 2.8) { m.set('Idle', t); b.act = null; b.next = t + 0.8; }
+        if (el > 2.8) { m.set('Idle', t); b.act = null; b.next = t + 1.4; }
       }
       // smooth flight: velocity follows the wanted point, altitude eases
       if (wantPos) { const v = flat(wantPos).sub(flat(b.pos)); const sp = Math.min(v.length() * 1.2, b.phase === 2 ? 16 : 6.5); b.vel.lerp(v.normalize().multiplyScalar(sp), 1 - Math.exp(-2 * dt)); }
@@ -269,7 +275,7 @@ export function setupEncounters(G) {
       if (flat(b.pos).distanceTo(flat(def.pos)) > def.r + 15) b.pos.lerp(def.pos.clone().setY(b.pos.y), dt);
       b.alt = follow(b.alt, altWant, 0.8, dt);
       b.yaw = angTo(b.yaw, face, turn, dt);
-      m.obj.position.set(b.pos.x, g0 + b.alt, b.pos.z); m.obj.rotation.y = b.yaw; m.alt = b.alt; m.fly = b.phase === 2; m.speed = b.vel.length(); m.look = eye();
+      m.obj.position.set(b.pos.x, g0 + b.alt, b.pos.z); m.obj.rotation.y = b.yaw; m.alt = b.alt; m.fly = b.phase === 2 && !(b.tired && b.alt < 2.5); m.speed = b.vel.length(); m.look = eye();
       m.tick(t, g0);
     };
     b.lines = { wake: 'The Dragon. The last flame. When it rears up, get out of the way of its breath.', phase2: 'It takes to the sky! Keep moving, fire rains from above.', win: 'The Dragon is down! You did it, apprentice. You are not lost any more.' };
@@ -280,15 +286,16 @@ export function setupEncounters(G) {
   const bar = $('bossBar');
   let active = null;
   function wake(b, t) {
-    active = b; b.state = 'intro'; b.t0 = t; b.hp = b.maxHp; b.phase = 1; b.push = null; b.reset();
+    active = b; b.state = 'intro'; b.t0 = t; b.hp = b.maxHp; b.phase = 1; b.push = null; b.used = b.tired = b.away = 0; b.last = null; b.roarT = b.hitUntil = b.hitCd = 0; b.lastDive = undefined; b.reset();
     b.model.obj.visible = true;
     b.model.obj.position.copy(b.pos);
-    $('bossName').textContent = b.def.name; $('bossTitle').textContent = b.def.title; bar.hidden = false;
+    $('bossName').textContent = b.def.name; $('bossTitle').textContent = b.def.title; bar.hidden = false; bar.classList.remove('tired');
     G.banner(b.def.name, b.def.title); G.wizard(b.lines.wake); setTimeout(() => { sfx('growl', b.pos, 1, b.key); G.shake(0.5); }, 500);
   }
-  function sleep(b) { b.state = 'dormant'; b.model.obj.visible = false; if (active === b) { active = null; bar.hidden = true; } }
-  function hurtBoss(b, dmg, t) {
-    if (b.state !== 'fight' && b.state !== 'intro') return;
+  function sleep(b) { b.state = 'dormant'; b.hp = b.maxHp; b.phase = 1; b.act = null; b.model.obj.visible = false; if (active === b) { active = null; bar.hidden = true; } }
+  const outside = b => flat(player.pos).distanceTo(flat(b.def.pos)) > b.def.r + 2;
+  function hurtBoss(b, dmg) {
+    if ((b.state !== 'fight' && b.state !== 'intro') || outside(b)) return; const t = b.clock; // no hits from outside its area
     b.hp = Math.max(0, b.hp - dmg); if (dmg > 3) { glow(b, Math.min(0.5, 0.12 + dmg * 0.006)); if (Math.random() < 0.4) sfx('pain', b.pos, 1, b.key); } else glow(b, 0.12);
     b.onHurt?.(t);
     if (b.phase === 1 && b.hp <= b.maxHp / 2) { b.phase = 2; G.wizard(b.lines.phase2); G.shake(0.6); sfx('growl', b.pos, 0.9, b.key); b.roarT = t + 1.5; b.act = null; }
@@ -304,8 +311,8 @@ export function setupEncounters(G) {
     if (!b.act && t > b.hitCd) { b.hitCd = t + 1.5; b.model.set('Hit', t); b.hitUntil = t + 0.45; }
   }
   // Sparks throws a boss back about `dist` metres (it stops a charge, other attacks go on)
-  function pushBoss(b, from, dist, t) {
-    if (b.state !== 'fight') return; const v = flat(b.pos).sub(flat(from)); if (v.lengthSq() < 1e-4) v.set(0, 0, 1);
+  function pushBoss(b, from, dist) {
+    if (b.state !== 'fight' || outside(b)) return; const t = b.clock; const v = flat(b.pos).sub(flat(from)); if (v.lengthSq() < 1e-4) v.set(0, 0, 1);
     b.push = v.normalize().multiplyScalar(dist * 4); if (b.act?.kind === 'dash') { b.act = null; b.speed = 0; b.next = t + 0.9; }
   }
   function stepPush(b, dt) {
@@ -313,8 +320,16 @@ export function setupEncounters(G) {
     else { const np = b.pos.clone().addScaledVector(s, dt), R = b.def.r - 5, q = flat(np).sub(flat(b.def.pos)), was = flat(b.pos).distanceTo(flat(b.def.pos)); if (q.length() > R && q.length() > was) np.copy(b.def.pos).add(q.setLength(Math.max(R, was))).setY(b.pos.y); b.pos.copy(np); if (Math.random() < dt * 20) fire.dust(b.pos.clone().setY(groundAt(b.pos.x, b.pos.z) + 0.2), 1.4); }
     s.multiplyScalar(Math.exp(-4 * dt)); if (s.lengthSq() < 0.05) b.push = null;
   }
-  function stepBosses(dt, t) {
+  // the boss turns to smoke and is gone, healed, until the mage comes back
+  function vanish(b) { const p = b.model.obj.position; for (let i = 0; i < 5; i++) fire.dust(p.clone().add(new V3(rand(-3, 3), 1 + i * 1.6, rand(-3, 3))), 4); if (b.key === 'hydra') splash(p.clone().setY(0.2), 2); sfx('growl', p.clone(), 0.6, b.key); sleep(b); G.toast(b.def.name + ' is gone, and healed. Stay inside its area to beat it.'); }
+  function tire(b, t) { // counts attacks; after a few the boss must rest
+    if (b.act) { b.last = b.act.kind; return; }
+    if (b.last) { if (HITS.has(b.last)) b.used++; b.last = null; if (b.used >= ATTACKS) { b.used = 0; b.tired = t + REST + (b.key === 'dragon' && b.phase === 2 ? 2.5 : 0); sfx('growl', b.pos, 0.5, b.key); } }
+    if (b.tired && t > b.tired) { b.tired = 0; b.next = t + 0.7; }
+  }
+  function stepBosses(real) {
     for (const b of bosses) {
+      const dt = real * SLOW, t = b.clock += dt;
       const dIn = flat(player.pos).distanceTo(flat(b.def.pos));
       if (b.state === 'dormant') {
         if (save.bosses.includes(b.key)) continue;
@@ -331,15 +346,15 @@ export function setupEncounters(G) {
       }
       if (b.state === 'done') continue;
       // leaving the area: the boss vanishes and heals
-      if (dIn > b.def.r + 25) { sleep(b); G.toast(b.def.name + ' lost interest'); continue; }
+      b.away = dIn > b.def.r + 2 && !player.dead ? b.away + real : 0; if (b.away > 1) { vanish(b); continue; }
       if (b.push) stepPush(b, dt); const toP = flat(player.pos).sub(flat(b.pos)), d = toP.length();
       if (b.state === 'intro' || t < (b.roarT ?? 0)) { // a roar before the fight, and again when it gets angry
-        if (b.state === 'intro' && t - b.t0 > 2.6) { b.state = 'fight'; b.next = t + 0.4; } const m = b.model; b.act = null; b.speed = 0; if (b.vel) b.vel.set(0, 0, 0); m.set('Roar', t); m.speed = 0; m.look = eye(); b.yaw = angTo(b.yaw, m.necks ? b.ang + Math.PI : Math.atan2(toP.x, toP.z), 2, dt); if (m.necks) m.dive = b.state === 'intro' ? 1 - smooth((t - b.t0) / 1.6) : 0; const g = groundAt(b.pos.x, b.pos.z); m.obj.position.set(b.pos.x, b.alt === undefined ? (m.necks ? b.pos.y : g) : g + b.alt, b.pos.z); if (b.alt !== undefined) { m.alt = b.alt; m.fly = b.phase === 2; } m.obj.rotation.y = b.yaw; m.tick(t, g); continue;
+        if (b.state === 'intro' && t - b.t0 > 2.6) { b.state = 'fight'; b.next = t + 0.4; } const m = b.model; b.act = b.last = null; b.used = b.tired = 0; b.speed = 0; if (b.vel) b.vel.set(0, 0, 0); m.set('Roar', t); m.speed = 0; m.look = eye(); b.yaw = angTo(b.yaw, m.necks ? b.ang + Math.PI : Math.atan2(toP.x, toP.z), 2, dt); if (m.necks) m.dive = b.state === 'intro' ? 1 - smooth((t - b.t0) / 1.6) : 0; const g = groundAt(b.pos.x, b.pos.z); m.obj.position.set(b.pos.x, b.alt === undefined ? (m.necks ? b.pos.y : g) : g + b.alt, b.pos.z); if (b.alt !== undefined) { m.alt = b.alt; m.fly = b.phase === 2; } m.obj.rotation.y = b.yaw; m.tick(t, g); continue;
       }
       if (player.dead) { b.act = null; b.run(t, dt, toP, d); continue; }
       if (b.hitUntil && t < b.hitUntil) { b.model.speed = 0; if (b.push && b.key !== 'hydra') { const g = groundAt(b.pos.x, b.pos.z); b.model.obj.position.set(b.pos.x, g + (b.alt ?? 0), b.pos.z); } b.model.tick(t, groundAt(b.pos.x, b.pos.z)); continue; }
-      b.think(t, dt, toP, d);
-      b.run(t, dt, toP, d);
+      if (!b.tired) b.think(t, dt, toP, d);
+      b.run(t, dt, toP, d); tire(b, t);
       { // solid body: you cannot stand inside a boss
         const w = b.key === 'centaur' ? 4.4 : b.key === 'dragon' && b.alt < 3 ? 5.8 : 0, v = flat(player.pos).sub(flat(b.pos)), l = v.length();
         if (l < w && l > 1e-3 && !player.dead) { player.pos.addScaledVector(v.divideScalar(l), (w - l) * (1 - Math.exp(-dt * 12))); player.pos.y = Math.max(player.pos.y, groundAt(player.pos.x, player.pos.z)); }
@@ -348,12 +363,13 @@ export function setupEncounters(G) {
     if (active) {
       $('bossFill').style.width = (active.hp / active.maxHp * 100) + '%';
       $('bossFill').classList.toggle('p2', active.phase === 2);
+      if (bar.classList.contains('tired') !== !!active.tired) { bar.classList.toggle('tired', !!active.tired); $('bossTitle').textContent = active.tired ? 'Tired! Attack now' : active.def.title; }
     }
   }
   // spells can hit bosses through these spheres
   function bossTargets() {
     const out = [];
-    for (const b of bosses) if (b.state === 'fight' || b.state === 'intro') for (const s of b.spheres()) out.push({ id: b, c: s.c, r: s.r, boss: true, hurt: (dmg, t) => hurtBoss(b, dmg, t), push: (from, dist, t) => pushBoss(b, from, dist, t) });
+    for (const b of bosses) if (b.state === 'fight' || b.state === 'intro') for (const s of b.spheres()) out.push({ id: b, c: s.c, r: s.r, boss: true, hurt: dmg => hurtBoss(b, dmg), push: (from, dist) => pushBoss(b, from, dist) });
     return out;
   }
   // after dying near a boss: back 100 m outside its area
@@ -424,7 +440,7 @@ export function setupEncounters(G) {
     }
     p.ult = 0;
   }
-  function petHit(p, dmg, t) {
+  function petHit(p, dmg) { const t = G.now();
     if (p.state !== 'here') return;
     p.hp -= dmg; flash(p.obj, 0.5); sfx('pain', p.pos, 1, p.key);
     if (p.hp <= 0) {
@@ -486,9 +502,9 @@ export function setupEncounters(G) {
           if (p.kind === 'orb') { swirl(p.pos, p.color, 160); G.shake(0.5); } else swirl(p.pos, p.color, 14);
         }
       } else {
-        if (p.pos.distanceTo(G.chest()) < p.r + 0.5) { G.hurtPlayer(p.dmg, t, p.kind); hit = true; }
+        if (p.pos.distanceTo(G.chest()) < p.r + 0.5) { hurtMage(p.dmg, p.kind); hit = true; }
         for (const pet of Object.values(pets)) if (pet.state === 'here' && pet.pos.distanceTo(p.pos) < p.r + 0.5) { petHit(pet, p.dmg, t); hit = true; }
-        if (hit && p.aoe) { fire.burst(p.pos, 0.7, 70); fire.ring(p.pos.clone().setY(Math.max(p.pos.y, groundAt(p.pos.x, p.pos.z) + 0.2)), 5); sfx('boom', p.pos); if (player.pos.distanceTo(p.pos) < p.aoe) G.hurtPlayer(p.dmg, t, 'blast'); hurtPets(p.pos, p.aoe, p.dmg, t); G.shake(0.3); }
+        if (hit && p.aoe) { fire.burst(p.pos, 0.7, 70); fire.ring(p.pos.clone().setY(Math.max(p.pos.y, groundAt(p.pos.x, p.pos.z) + 0.2)), 5); sfx('boom', p.pos); if (player.pos.distanceTo(p.pos) < p.aoe) hurtMage(p.dmg, 'blast'); hurtPets(p.pos, p.aoe, p.dmg, t); G.shake(0.3); }
         else if (hit && p.kind === 'water') splash(p.pos, 0.4);
       }
       if (hit) { if (p.kind === 'spear') { fire.dust(p.pos, 1.5); sfx('thud', p.pos); dispose(p.mesh); } else scene.remove(p.mesh); projs.splice(i, 1); }
@@ -537,7 +553,7 @@ export function setupEncounters(G) {
   }
 
   return {
-    step(dt, t) { stepBosses(dt, t); stepPets(dt, t); stepProjs(dt, t); zones.tick(dt); hud(t); },
+    step(dt, t) { stepBosses(dt); stepPets(dt, t); stepProjs(dt, t); zones.tick(dt); hud(t); },
     targets: bossTargets, respawnPoint, command, key,
     absorb(dmg) { const a = Math.min(player.shield, dmg); player.shield -= a; return dmg - a; },
     petHit, pets, bosses, zones,
