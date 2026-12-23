@@ -26,7 +26,9 @@ Use Chrome or Edge (voice commands use the browser's speech recognition).
 | Fire | raise a fist = fire grows; open the hand = fireball (held 0.9 s or longer = fire-bomb); raise a straight hand = beam; open both fists together or snap = sparks |
 | Voice | "map", "pause", "resume"; pets: "come Vex", "fly Vex" (sends it away safe), "attack Vex", "ultimate Vex" (same for Lumi) |
 
-While a hand is raised in view (casting), the body is ignored, so you never walk by accident.
+One hand can cast while the other keeps the walk going.
+
+Camera light: `game/eye.js` measures the light on your face and hands all the time and gives every picture the brightness, contrast and colour it needs. The settings were chosen by testing the detectors on 11 kinds of cameras (dark, bright, foggy, harsh, warm, cold...). The posture check stops you only when it is very dark or very bright.
 
 "Play with buttons" on the start screen skips the camera and shows on-screen buttons. Keys also work: W walk, S walk back, Shift+W run, A/D turn,
 Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks (throws enemies back, 12 s wait), M map, P pause,

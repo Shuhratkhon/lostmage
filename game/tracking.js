@@ -35,9 +35,9 @@ class Eye {
   static open(kind, onResult) {
     return new Promise((ok, no) => { const w = new Worker(new URL('./eye.js', import.meta.url)), e = new Eye(); Object.assign(e, { w, kind, busy: false, ms: 0, n: 0, sent: 0 }); const late = setTimeout(() => no(new Error('The camera reader did not load. Check your internet.')), 60000);
       w.onerror = ev => { clearTimeout(late); no(new Error(ev.message || 'camera reader')); };
-      w.onmessage = ({ data: m }) => { if (m.ready) { clearTimeout(late); ok(e); } else if (m.fail) { clearTimeout(late); no(new Error(m.fail)); } else if (m.warn) { if (!e.warned) console.warn(kind, m.warn); e.warned = true; } else { e.busy = false; e.n++; e.used = m.look; e.dark = m.dark; e.ms += (m.ms - e.ms) * 0.1; e.lag = performance.now() / 1000 - m.t; if (m.r) onResult(m.r, m.t); e.done?.(); if (e.next) { const [s, t, z] = e.next; e.next = null; e.look(s, t, z); } } }; w.postMessage({ kind }); });
+      w.onmessage = ({ data: m }) => { if (m.ready) { clearTimeout(late); ok(e); } else if (m.fail) { clearTimeout(late); no(new Error(m.fail)); } else if (m.warn) { if (!e.warned) console.warn(kind, m.warn); e.warned = true; } else { e.busy = false; e.n++; e.used = m.look; e.light = m.light; e.ms += (m.ms - e.ms) * 0.1; e.lag = performance.now() / 1000 - m.t; if (m.r) onResult(m.r, m.t); e.done?.(); if (e.next) { const n = e.next; e.next = null; e.look(...n); } } }; w.postMessage({ kind }); });
   }
-  async look(src, t, size) { if (this.busy) { this.next = [src, t, size]; return false; } this.busy = true; try { const f = await createImageBitmap(src, size ? { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'low' } : undefined); this.w.postMessage({ f, t }, [f]); this.sent++; } catch { this.busy = false; } return true; }
+  async look(src, t, size, face, spot) { if (this.busy) { this.next = [src, t, size, face, spot]; return false; } this.busy = true; try { const f = await createImageBitmap(src, size ? { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'low' } : undefined); this.w.postMessage({ f, t, face, spot }, [f]); this.sent++; } catch { this.busy = false; } return true; }
 }
 
 export class Tracker {
@@ -55,13 +55,13 @@ export class Tracker {
   // a new camera picture: give it to whoever is free. Whichever you are using now goes first, the other one looks a little less often
   picture(t) {
     const up = [...this.hands.values()].some(h => t - h.lastT < 0.3 && h.raised && h.speed < 5 * h.size), jog = this.out.walk || this.out.info.swing > 0.5;
-    if (!(up && !jog) || t - (this.tB ?? 0) > 0.055) { this.tB = t; this.eyeB.look(this.video, t, this.small()); } if (!(jog && !up) || t - (this.tH ?? 0) > 0.055) { this.tH = t; this.eyeH.look(this.video, t); }
+    if (!(up && !jog) || t - (this.tB ?? 0) > 0.055) { this.tB = t; this.eyeB.look(this.video, t, this.small(), this.face); } if (!(jog && !up) || t - (this.tH ?? 0) > 0.055) { this.tH = t; this.eyeH.look(this.video, t, null, this.face, this.spot); }
   }
   small() { return [480, Math.round(480 * this.video.videoHeight / this.video.videoWidth) || 360]; }
   // how long the slower of the two readers takes, in milliseconds (the game draws less when this gets high)
   get wait() { return this.ready && this.eyeH.n > 60 ? this.eyeH.ms : 0; }
   // for tests: read this picture with both and wait for the answers
-  async once(t) { await Promise.all([[this.eyeH], [this.eyeB, this.small()]].map(([e, size]) => new Promise(ok => { e.done = () => { e.done = null; ok(); }; e.look(this.video, t, size); }))); return this.update(t * 1000); }
+  async once(t) { await Promise.all([[this.eyeH], [this.eyeB, this.small()]].map(([e, size]) => new Promise(ok => { e.done = () => { e.done = null; ok(); }; e.look(this.video, t, size, this.face, this.spot); }))); return this.update(t * 1000); }
 
   // call every animation frame: gives everything that happened since the last call
   update(nowMs) {
@@ -70,7 +70,10 @@ export class Tracker {
   }
 
   readBody(lm, t) {
-    const o = this.out, W = this.video.videoWidth, H = this.video.videoHeight; this.lm = lm; this.bodyT = t; o.seen = !!(lm && lm[11].visibility > 0.5 && lm[12].visibility > 0.5); if (!o.seen) { o.walk = 0; o.turn = 0; o.info.state = 'Step back into view'; for (const p of Object.values(this.pump)) p.clear(); return; }
+    const o = this.out, W = this.video.videoWidth, H = this.video.videoHeight; this.lm = lm; this.bodyT = t; o.seen = !!(lm && lm[11].visibility > 0.5 && lm[12].visibility > 0.5); if (!o.seen) { this.face = this.spot = null; o.walk = 0; o.turn = 0; o.info.state = { dark: 'Too dark: turn on a light', bright: 'Too bright: less light', good: 'Step back into view' }[this.lightState]; for (const p of Object.values(this.pump)) p.clear(); return; }
+    { const x = lm.slice(0, 11).map(p => p.x), y = lm.slice(0, 11).map(p => p.y), l = Math.min(...x), u = Math.min(...y), w = Math.max(...x) - l, h = Math.max(...y) - u; this.face = w > 0.02 ? [l - w * 0.05, u - h * 0.1, w * 1.1, h * 1.2] : null;
+      // the higher hand, as the body reader sees it (wrist, little finger, pointing finger)
+      const hs = [[15, 17, 19], [16, 18, 20]].map(q => ({ v: lm[q[0]].visibility, x: q.reduce((s, i) => s + lm[i].x, 0) / 3, y: q.reduce((s, i) => s + lm[i].y, 0) / 3 })).filter(q => q.v > 0.4 && q.x > 0.02 && q.x < 0.98 && q.y > 0 && q.y < 0.97).sort((p, q) => p.y - q.y)[0], r = Math.abs(lm[11].x - lm[12].x) * 0.09; this.spot = hs ? [hs.x - r, hs.y - r * W / H, r * 2, r * 2 * W / H] : null; } // where the light is measured
     const A = W / H, X = i => (1 - lm[i].x) * A, L = [X(11), lm[11].y], R = [X(12), lm[12].y], hand = i => (lm[i].visibility > 0.2 && lm[i].y < 1.2 ? lm[i].y : null);
     this.feed({ yaw: -Math.atan2(lm[11].z - lm[12].z, Math.max(0.04, lm[11].x - lm[12].x)) * 57.3, tilt: Math.atan2(R[1] - L[1], Math.abs(R[0] - L[0]) || 1e-3) * 57.3, cx: (L[0] + R[0]) / 2, cy: (L[1] + R[1]) / 2, nx: X(0), ny: lm[0].y, sw: Math.hypot(L[0] - R[0], L[1] - R[1]), sL: L[1], sR: R[1], hL: hand(15), hR: hand(16) }, t);
   }
@@ -120,9 +123,13 @@ export class Tracker {
     const lit = [...this.hands.values()].find(h => h.lit); I.state = this.q.roll ? 'Roll' : this.q.jump ? 'Jump' : lit?.beam ? 'Beam' : lit ? (lit.charge >= BOMB ? 'Fire-bomb ready: open your hand' : 'Fire grows: open your hand') : o.walk === 2 ? 'Running' : o.walk ? 'Walking' : o.turn ? (o.turn > 0 ? 'Turning right' : 'Turning left') : b.hL === null || b.hR === null ? 'Ready (move back so I see your hands)' : 'Ready';
   }
 
-  // sit straight and still for a moment; returns 0..1
+  // is there enough light on you? Only very dark or very bright is a problem, the rest is corrected (eye.js)
+  get lightState() { const l = this.eyeB?.light; const was = this.lit; return this.lit = !l ? 'good' : l.mid < (was === 'dark' ? 46 : 40) ? 'dark' : l.mid > (was === 'bright' ? 219 : 225) ? 'bright' : 'good'; } // the small difference keeps the text from flickering
+  // sit straight and still for a moment, in usable light; returns 0..1
   calibrate(dt) {
-    if (!this.body || !this.out.seen) { this.cal = null; return 0; } const b = this.body, c = this.cal ??= { t: 0, n: 0, s: {}, p: { ...b } }, moved = Math.abs(b.yaw - c.p.yaw) / 8 + Math.abs(b.cx - c.p.cx) / b.sw * 4 + Math.abs(b.cy - c.p.cy) / b.sw * 4; for (const k of ['yaw', 'cx', 'cy']) c.p[k] += (b[k] - c.p[k]) * 0.2; this.calMsg = Math.abs(b.tilt) > 11 ? 'Level your shoulders' : b.sw < 0.17 ? 'Come a little closer' : b.sw > 0.95 ? 'Move back a little' : moved > 0.9 ? 'Hold still...' : b.cy > 0.76 ? 'Good. Next time sit further back, so I see your hands' : 'Perfect, stay like that';
+    const light = this.lightState; this.badT = light === 'good' ? 0 : (this.badT ?? 0) + dt; const stop = light !== 'good' && this.badT < 15, tip = light === 'dark' ? 'Too dark. Turn on a light in front of you' : 'Too bright. Turn the light down, or away from your face'; // after 15 s you may go on anyway
+    this.calMsg = light !== 'good' ? tip : 'Move back until your head and shoulders are in view';
+    if (!this.body || !this.out.seen) { this.cal = null; return 0; } const b = this.body, c = this.cal ??= { t: 0, n: 0, s: {}, p: { ...b } }, now = Math.abs(b.yaw - c.p.yaw) / 30 + Math.abs(b.cx - c.p.cx) / b.sw * 4 + Math.abs(b.cy - c.p.cy) / b.sw * 4, moved = c.m = (c.m ?? 0) + (now - (c.m ?? 0)) * 0.3; /* smoothed, so camera noise in a dim room does not count as moving */ for (const k of ['yaw', 'cx', 'cy']) c.p[k] += (b[k] - c.p[k]) * 0.2; this.calMsg = stop ? tip : Math.abs(b.tilt) > 11 ? 'Level your shoulders' : b.sw < 0.17 ? 'Come a little closer' : b.sw > 0.95 ? 'Move back a little' : moved > 0.9 ? 'Hold still...' : b.cy > 0.76 ? 'Good. Next time sit further back, so I see your hands' : 'Perfect, stay like that';
     if (!/^(Perfect|Good)/.test(this.calMsg)) { c.t = Math.max(0, c.t - dt * 1.5); if (!c.t) { c.n = 0; c.s = {}; } return c.t / 1.3; } c.t += dt; c.n++; for (const k of ['sw', 'cx', 'cy', 'tilt', 'nx', 'ny', 'yaw']) c.s[k] = (c.s[k] ?? 0) + b[k]; if (c.t < 1.3) return c.t / 1.3; this.base = Object.fromEntries(Object.entries(c.s).map(([k, x]) => [k, x / c.n])); this.cal = null; const keep = this.body; this.resetMotion(); this.body = keep; return 1;
   }
   recalibrate() { this.base = null; this.cal = null; this.out.walk = 0; this.out.turn = 0; this.hands.clear(); }
