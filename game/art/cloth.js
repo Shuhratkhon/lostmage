@@ -23,6 +23,10 @@ export class Cloth {
       const fr = rest.map((_, k) => { const i = k % c.nu, j = (k / c.nu) | 0; return this.frame(rest, c, i, j, new Q()).invert(); });
       return { c, n, rest, links, fr, x: rest.map(p => p.clone()), o: rest.map(p => p.clone()), bones: Array.from({ length: n }, (_, i) => this.list[c.first + i]), pins: c.pin.map((b, i) => ({ bone: this.bones[b], off: rest[i].clone().sub(P(this.list.indexOf(this.bones[b]))) })) };
     });
+    // in a roll the cloth wraps round the curled up body and turns with it: every point knows which part of the body carries it (back, hips, thighs)
+    { const at = n => P(this.list.indexOf(this.bones[n])), T = at('Torso'), H = at('Hips'), U = at('UpperLegL'), mid = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, top = H.y + (T.y - H.y) * 0.9;
+      for (const sh of this.sheets) sh.hold = sh.rest.map(p => { const back = mid(H.y - 0.02, top + 0.08, p.y), leg = (1 - back) * (1 - mid(U.y - 0.22, U.y + 0.04, p.y)), l = mid(-0.1, 0.1, p.x * Math.sign(U.x || 1)); return [['Torso', back], ['Hips', 1 - back - leg], ['UpperLegL', leg * l], ['UpperLegR', leg * (1 - l)]].filter(q => q[1] > 0.01).map(([n, w]) => { const off = p.clone(); if (n[0] === 'U') { off.y = Math.max(off.y, U.y - 0.36 - (U.y - off.y) * 0.1); off.x *= 0.78; } /* the long lower end is gathered at the knees */ return { n, w, off: off.sub(at(n)) }; }); }); }
+    this.carry = 0; this.rolling = false;
     this.caps = {
       legs: ['L', 'R'].flatMap(S => [['UpperLeg' + S, 'LowerLeg' + S, 0.118, 0.088], ['LowerLeg' + S, 'Foot' + S, 0.088, 0.08]]),
       back: [['Hips', 'Torso', 0.17, 0.168], ['Torso', 'Neck', 0.165, 0.1], ...['L', 'R'].flatMap(S => [['UpperLeg' + S, 'LowerLeg' + S, 0.16, 0.13], ['LowerLeg' + S, 'Foot' + S, 0.09, 0.08], ['UpperArm' + S, 'LowerArm' + S, 0.075, 0.06]])],
@@ -49,6 +53,7 @@ export class Cloth {
     const inv = root.matrixWorld.clone().invert(), loc = (b, o) => b.getWorldPosition(o).applyMatrix4(inv), k = this.scale, H = 1 / 60, w = wind.clone().applyQuaternion(iq);
     { const a = loc(this.bones.Hips, new V3()), b = loc(this.bones.Neck, new V3()).sub(a); this.upright = b.y > b.length() * 0.75; } // not while rolling or lying down
     const caps = {}; for (const sh of this.sheets) if (sh.c.cols && !caps[sh.c.cols]) caps[sh.c.cols] = this.caps[sh.c.cols].map(([a, b, r0, r1]) => [loc(this.bones[a], new V3()), loc(this.bones[b], new V3()), r0 * k, r1 * k]);
+    this.carry += ((this.rolling ? 1 : 0) - this.carry) * (1 - Math.exp(-dt / (this.rolling ? 0.05 : 0.09))); if (this.carry < 0.01) this.carry = 0; const held = {}; if (this.carry) for (const b of ['Torso', 'Hips', 'UpperLegL', 'UpperLegR']) held[b] = [loc(this.bones[b], new V3()), iq.clone().multiply(this.bones[b].getWorldQuaternion(new Q()))];
     this.acc = Math.min(this.acc + dt, H * 3); const steps = Math.max(1, Math.floor(this.acc / H)); this.acc -= steps * H; if (this.acc < 0) this.acc = 0;
     for (const sh of this.sheets) {
       const { x, o, n, c } = sh;
@@ -56,10 +61,11 @@ export class Cloth {
       if (this.first) for (let i = 0; i < n; i++) { const top = pin[i % c.nu]; x[i].copy(sh.rest[i]).sub(sh.rest[i % c.nu]).add(top); o[i].copy(x[i]); }
       // world movement: free points stay behind (90%), so they lag and swing
       for (let i = c.nu; i < n; i++) { for (const a of [x[i], o[i]]) { a.applyQuaternion(turn).sub(move); } o[i].sub(dv); }
+      const goal = this.carry ? sh.hold.map(l => { const p = new V3(); for (const { n, w, off } of l) p.addScaledVector(_a.copy(off).applyQuaternion(held[n][1]).add(held[n][0]), w); return p; }) : null;
       for (let q = 0; q < steps; q++) {
         const g = -9.8 * H * H * 0.9;
         for (let i = 0; i < c.nu; i++) { x[i].copy(pin[i]); o[i].copy(pin[i]); }
-        for (let i = c.nu; i < n; i++) { const p = x[i], z = o[i], gu = Math.sin(this.t * 1.7 + p.x * 3 + p.y * 2) * 0.5 + 0.7, d = 0.965; _a.copy(p); p.x += (p.x - z.x) * d + w.x * gu * H * H * 1.6; p.y += (p.y - z.y) * d + g; p.z += (p.z - z.z) * d + w.z * gu * H * H * 1.6; z.copy(_a); }
+        for (let i = c.nu; i < n; i++) { const p = x[i], z = o[i], gu = Math.sin(this.t * 1.7 + p.x * 3 + p.y * 2) * 0.5 + 0.7, d = 0.965; _a.copy(p); p.x += (p.x - z.x) * d + w.x * gu * H * H * 1.6; p.y += (p.y - z.y) * d + g; p.z += (p.z - z.z) * d + w.z * gu * H * H * 1.6; z.copy(_a); if (goal) { const f = this.carry * 0.55; p.lerp(goal[i], f); z.lerp(p, f * 0.7); } }
         for (let it = 0; it < 5; it++) {
           for (const [a, b, L, st] of sh.links) { _a.copy(x[b]).sub(x[a]); const l = _a.length() || 1e-6, f = (l - L) / l * st * (l < L ? 0.35 : 1), pa = a < c.nu, pb = b < c.nu; if (pa && pb) continue; if (pa) x[b].addScaledVector(_a, -f); else if (pb) x[a].addScaledVector(_a, f); else { x[a].addScaledVector(_a, f * 0.5); x[b].addScaledVector(_a, -f * 0.5); } }
           if (it % 2 === 0) for (let i = c.nu; i < n; i++) { const p = x[i];

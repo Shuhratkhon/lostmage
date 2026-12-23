@@ -58,6 +58,8 @@ export class Skill {
 //   begun(c, e): does moment e already look like the first part of move c? (so nothing is learned from pictures where nothing moved yet)
 export class Watch {
   constructor(skill, lag, limit, begun) { Object.assign(this, { skill, lag, limit, begun, log: [], hunch: null, rest: 0 }); }
+  // is this hand just loose, the way you showed it in the lesson?
+  loose(x) { const S = this.skill; if (!x || !S.knows[1]) return false; const p = S.net.run(x); return S.top(p) === 0 && p[0] > 0.75; }
   // x: what is seen now, rule: what the rules say now, e: extra numbers for begun(). Returns the move to act on, or null
   step(x, rule, now, e, learning) {
     const S = this.skill, log = this.log; if (log.length && now - log.at(-1).t > 0.35) { log.length = 0; this.hunch = null; } log.push({ t: now, x, rule, e });
@@ -107,7 +109,7 @@ export class Lesson {
   feed(dt, seen) {
     if (this.done) return; const s = this.step; this.wait += dt; let ok = false;
     if (this.wait > 0.9) {
-      if (s.hand !== undefined) { const h = seen.hand; ok = !!h && !(s.hand === 1 && h.rule > 1) && !(s.hand !== 1 && h.rule === 1) && !(s.hand === 0 && h.rule === 3); /* clearly another shape: wait for the right one */ if (ok && h.fresh) this.got[this.i].push([h.x, h.rule]); }
+      if (s.hand !== undefined) { const h = seen.hand; ok = !!h && (s.hand === 1 ? h.rule < 2 : s.hand === 0 ? h.rule !== 3 && (h.rule !== 1 || h.soft) : h.rule !== 1); this.blind = !h; /* clearly another shape: wait for the right one */ if (ok && h.fresh) this.got[this.i].push([h.x, h.rule]); }
       else if (s.body !== undefined) { const b = seen.body; ok = !!b && (s.body ? b.e.swing > 0.25 : b.e.swing < 0.25); if (ok && b.fresh) this.got[this.i].push([b.x, 0]); }
       else { ok = seen.tilt * s.lean > 4.5; if (ok) this.got[this.i].push(Math.abs(seen.tilt)); }
       if (ok) this.t += dt;

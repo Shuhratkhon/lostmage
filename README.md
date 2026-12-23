@@ -19,7 +19,7 @@ Use Chrome or Edge (voice commands use the browser's speech recognition).
 ## Controls (sitting at the desk)
 | Action | Body |
 |---|---|
-| Walk / run | swing both hands and both shoulders up and down, like jogging (faster = run); if your hands are out of view, bouncing your shoulders is enough |
+| Walk / run | swing both hands and both shoulders up and down, like jogging (a short quick start = run, then an easy swing keeps you running; slow down clearly or pause = walk); if your hands are out of view, bouncing your shoulders is enough |
 | Turn | lean left / right so your shoulder line tilts (a level line never turns) |
 | Jump | lift your body up quickly |
 | Roll | duck your head, then come back up |
@@ -29,6 +29,8 @@ Use Chrome or Edge (voice commands use the browser's speech recognition).
 One hand can cast while the other keeps the walk going.
 
 Camera light: `game/eye.js` measures the light on your face and hands all the time and gives every picture the brightness, contrast and colour it needs. The settings were chosen by testing the detectors on 11 kinds of cameras (dark, bright, foggy, harsh, warm, cold...). The posture check stops you only when it is very dark or very bright.
+
+Finding a fist: the hand finder was made for open palms and often misses a fist, above all when you sit further back. The body reader knows where your wrist is, so `game/eye.js` points the finger reader at it: it shows a drawn hand on that place for one look, then the real picture. A blurry, half closed looking fist counts too when it stays for a moment. The text above the camera picture tells you what the game sees.
 
 Learning AI: `game/learn.js` learns how you move. After the first posture check there is a short lesson (about 25 seconds), then it keeps learning while you play.
 - Two small neural networks (hand shapes, body moves), written from scratch, trained in the browser. No server. Only numbers are saved in this browser, never pictures.

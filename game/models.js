@@ -71,7 +71,7 @@ export function animate(dt, eye) {
     // far creatures animate at half rate
     u.lag = (u.lag ?? 0) + dt; if (d > detail.anim && u.lag < 0.05) continue; const h = u.lag; u.lag = 0; u.t += h;
     if (u.ups) { u.ov = follow(u.ov ?? 0, u.over ? 1 : 0, 16, h); for (const q of u.ups) q.weight = 1 - u.ov; if (u.overA) { u.overA.weight = u.ov; if (u.over && !u.overLoop && u.overA.time > u.overA.getClip().duration * 0.86) u.over = false; if (!u.over && u.ov < 0.02) { u.overA.stop(); u.overA = null; } } } u.mixer?.update(h); u.extra?.(h, u); u.I.blink?.(h); u.tick?.(u.t, h);
-    if (u.cloth && d < detail.cloth) u.cloth.step(Math.min(h, 0.05)); else if (u.cloth) u.cloth.reset();
+    if (u.cloth) u.cloth.rolling = u.name === 'Roll' && u.cur && u.cur.time > 0.03 && u.cur.time < u.cur.getClip().duration * 0.8; if (u.cloth && d < detail.cloth) u.cloth.step(Math.min(h, 0.05)); else if (u.cloth) u.cloth.reset();
     if (u.hit > 0) flash(g, Math.max(0, u.hit - h * 3.2));
   }
 }
