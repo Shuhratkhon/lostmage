@@ -6,126 +6,47 @@
 <title>LostMage</title>
 <meta name="description" content="A 3D spell-casting game you play with your body: your webcam moves the mage, your hands cast fire.">
 <style>
-  :root { --ink: #24324a; --soft: #6b7a90; --blue: #3b6fd6; --card: rgba(255,255,255,.92); --shadow: 0 8px 30px rgba(30,50,90,.15); }
+  :root { --gold: #e8c478; --gold2: #b98a3e; --text: #f3ead8; --soft: #b9ae9a; --glass: rgba(18,17,20,.62); --line: rgba(232,196,120,.28); --serif: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: #dcefff; }
-  #game canvas { display: block; }
-  button { font: inherit; cursor: pointer; }
-  [hidden] { display: none !important; }
-  .card { background: var(--card); border-radius: 22px; box-shadow: var(--shadow); backdrop-filter: blur(8px); }
-  .btn { border: 0; border-radius: 999px; padding: 14px 34px; background: var(--blue); color: #fff; font-weight: 700; font-size: 17px; box-shadow: 0 6px 18px rgba(59,111,214,.35); }
-  .btn:disabled { opacity: .6; cursor: wait; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1014; color: var(--text); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+  #game canvas { display: block; width: 100vw; height: 100vh; }
+  button, select, input { font: inherit; color: inherit; } button { cursor: pointer; } [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .glass { background: var(--glass); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(10px); box-shadow: 0 10px 34px rgba(0,0,0,.35); }
+  .btn { border: 1px solid rgba(255,232,180,.55); border-radius: 8px; padding: 13px 26px; background: linear-gradient(180deg, #d9a94f, #a87427); color: #1d1204; font-weight: 700; font-size: 16px; box-shadow: 0 6px 20px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.35); }
+  .btn:hover { filter: brightness(1.1); } .btn:disabled { opacity: .55; cursor: wait; } .btn.alt { background: rgba(20,18,20,.7); color: var(--text); border-color: var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.35); } .btn.small { padding: 8px 15px; font-size: 14px; }
   .link { border: 0; background: none; color: var(--soft); text-decoration: underline; font-size: 14px; }
-  .btn.alt { background: #fff; color: var(--blue); box-shadow: 0 6px 18px rgba(30,50,90,.15); }
-  #menu .choose { font-size: 13px; color: var(--soft); margin: 18px 0 8px; }
-  /* on-screen controls (play with buttons) */
-  #pad { position: fixed; inset: auto 0 0 0; height: 0; pointer-events: none; user-select: none; -webkit-user-select: none; touch-action: none; }
-  #pad .grp { position: fixed; bottom: 18px; display: grid; gap: 8px; pointer-events: auto; }
-  #pad .move { left: 18px; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 64px); }
-  #pad .act { right: 290px; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 64px); }
-  #pad .pets { right: 290px; bottom: 166px; grid-template-columns: repeat(4, 52px); grid-template-rows: 40px; }
-  #pad button { border: 0; border-radius: 16px; background: rgba(255,255,255,.88); box-shadow: var(--shadow); color: var(--ink); font-weight: 700; font-size: 13px; line-height: 1.1; padding: 0; touch-action: none; }
-  #pad button small { display: block; font-size: 10px; font-weight: 600; color: var(--soft); }
-  #pad button.big { font-size: 22px; }
-  #pad button.fire { background: linear-gradient(180deg, #ffb36b, #ff7a3a); color: #fff; }
-  #pad button.fire small { color: rgba(255,255,255,.85); }
-  #pad button.pet { font-size: 11px; border-radius: 12px; }
-  #pad button.down, #pad button.on { transform: scale(.94); background: var(--blue); color: #fff; }
-  #pad button.down small, #pad button.on small { color: rgba(255,255,255,.85); }
+  h1, h2, h3 { font-family: var(--serif); font-weight: 600; margin: 0; }
 
-  /* menu */
-  #menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: flex-start; padding-left: 7vw; background: linear-gradient(90deg, rgba(255,255,255,.75), rgba(255,255,255,0) 60%); }
-  #menu .inner { width: min(440px, 90vw); }
-  #menu h1 { font-size: 64px; margin: 0 0 4px; letter-spacing: -1px; font-weight: 800; }
-  #menu h1 span { color: var(--blue); }
-  #menu .tag { color: var(--soft); margin: 0 0 26px; line-height: 1.5; font-size: 17px; }
-  .gpick { display: flex; gap: 12px; margin-bottom: 22px; }
-  .gcard { flex: 1; border: 2px solid transparent; border-radius: 16px; padding: 14px; background: #fff; box-shadow: var(--shadow); text-align: left; }
-  .gcard b { display: block; font-size: 16px; } .gcard small { color: var(--soft); }
-  .gcard.on { border-color: var(--blue); }
-  .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-  .note { color: var(--soft); font-size: 13px; margin-top: 18px; line-height: 1.5; }
-  #startErr { color: #c0392b; font-size: 14px; margin-top: 10px; }
+  #menu { position: fixed; inset: 0; display: flex; align-items: center; padding: 24px 6vw; background: linear-gradient(90deg, rgba(10,10,14,.86), rgba(10,10,14,.45) 42%, transparent 66%); overflow: auto; }
+  #menu .inner { width: min(460px, 92vw); margin: auto 0; } #menu h1 { font-size: clamp(52px, 7vw, 86px); line-height: 1; color: var(--gold); text-shadow: 0 3px 22px rgba(0,0,0,.6); } #menu .tag { color: #ddd3c0; margin: 14px 0 26px; font-size: 17px; max-width: 40ch; }
+  .gpick { display: flex; gap: 10px; margin-bottom: 20px; } .gcard { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: rgba(20,18,20,.55); text-align: left; } .gcard b { display: block; font: 600 18px var(--serif); } .gcard small { color: var(--soft); } .gcard.on { border-color: var(--gold); background: rgba(120,84,30,.42); }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; } .note { color: var(--soft); font-size: 13px; margin: 20px 0 0; max-width: 52ch; } #startErr { color: #ff9a86; font-size: 14px; margin-top: 10px; min-height: 1em; }
+  #loadBox .track { height: 4px; border-radius: 2px; background: rgba(255,255,255,.14); overflow: hidden; } #loadBar { height: 100%; width: 0; background: var(--gold); transition: width .3s; } #loadMsg { margin-top: 10px; color: var(--soft); font-size: 14px; }
 
-  /* calibration + spell pick */
-  .center { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 26px 30px; text-align: center; width: min(420px, 92vw); }
-  .center h2 { margin: 0 0 6px; font-size: 22px; } .center p { margin: 6px 0 0; color: var(--soft); }
-  #calibCam { width: 320px; height: 180px; border-radius: 14px; background: #eef3f9; margin: 14px auto 6px; display: block; }
-  #calibRing { --p: 0; width: 64px; height: 64px; border-radius: 50%; margin: 8px auto 0; background: conic-gradient(var(--blue) calc(var(--p) * 360deg), #e5ebf3 0); display: grid; place-items: center; }
-  #calibRing::after { content: ""; width: 48px; height: 48px; border-radius: 50%; background: #fff; }
-  .spells { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
-  #fireCard { border: 0; border-radius: 18px; padding: 18px 26px; background: linear-gradient(#ffcf8a, #ff7a2a); color: #3a1300; font-weight: 800; font-size: 18px; box-shadow: 0 8px 20px rgba(255,122,42,.35); }
-  #fireCard small { display: block; font-weight: 600; font-size: 12px; opacity: .8; }
+  .center { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 24px 28px; text-align: center; width: min(540px, 94vw); } .center h2 { font-size: 26px; color: var(--gold); } .center p { margin: 8px 0 0; color: var(--soft); }
+  #calibCam { width: min(480px, 100%); aspect-ratio: 16/9; border-radius: 8px; background: #000; margin: 16px auto 0; display: block; } #calibRing { --p: 0; height: 5px; border-radius: 3px; margin-top: 12px; background: linear-gradient(90deg, var(--gold) calc(var(--p) * 100%), rgba(255,255,255,.14) 0); } #calibMsg { font-size: 17px; color: var(--text) !important; }
+  #fireCard { margin-top: 18px; border: 1px solid #ffb46a; border-radius: 10px; padding: 18px 46px; background: radial-gradient(120% 140% at 50% 120%, #ffb03a, #c8400c 55%, #4a1206); color: #fff3dc; font: 600 28px var(--serif); box-shadow: 0 0 40px rgba(255,110,20,.4); } #fireCard small { display: block; font: 13px "Segoe UI", system-ui; opacity: .85; }
 
-  /* HUD */
-  #hud .tl { position: fixed; left: 14px; top: 14px; display: flex; gap: 8px; }
-  .round { width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--card); box-shadow: var(--shadow); font-size: 15px; color: var(--ink); }
-  #miniWrap { position: fixed; right: 16px; top: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-  #mini { width: 180px; height: 180px; border-radius: 50%; box-shadow: var(--shadow); }
-  #progress { display: flex; align-items: center; gap: 0; padding: 6px 12px; }
-  .ms { width: 14px; height: 14px; border-radius: 50%; background: #e1e7ef; border: 2px solid #fff; box-shadow: 0 0 0 1px #c9d3e0; position: relative; }
-  .ms.done { background: var(--blue); }
-  .ms::after { content: attr(data-n); position: absolute; top: 16px; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--soft); white-space: nowrap; }
-  .bar { width: 34px; height: 3px; background: #d9e1ec; }
-  #hpBox { position: fixed; right: 16px; bottom: 16px; width: 260px; padding: 12px 14px; }
-  #hpBox .lbl { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--soft); margin-bottom: 6px; }
-  .hp { height: 12px; border-radius: 8px; background: #eef1f6; overflow: hidden; }
-  #hpFill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff6a5a, #ff8f6a); border-radius: 8px; transition: width .15s; }
-  #preview { position: fixed; left: 14px; bottom: 16px; width: 192px; height: 108px; border-radius: 12px; box-shadow: var(--shadow); background: #000; }
-  #keysHelp { position: fixed; left: 14px; bottom: 16px; padding: 10px 14px; font-size: 12px; line-height: 1.6; color: var(--soft); }
-  #keysHelp b { color: var(--ink); }
+  .tl { position: fixed; left: 16px; top: 16px; display: flex; gap: 8px; align-items: center; } .round { width: 40px; height: 40px; border-radius: 8px; font-size: 14px; padding: 0; } #mic { width: 10px; height: 10px; border-radius: 50%; background: #6a645c; margin-left: 6px; } #mic.on { background: #7be08a; box-shadow: 0 0 8px #7be08a; } #mic.wait { background: var(--gold); }
+  #miniWrap { position: fixed; right: 18px; top: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; } #mini { width: 176px; height: 176px; border-radius: 50%; border: 2px solid var(--gold2); box-shadow: 0 0 0 4px rgba(18,17,20,.6), 0 8px 26px rgba(0,0,0,.45); }
+  #progress { display: flex; gap: 14px; padding: 6px 14px; font: 13px var(--serif); color: var(--soft); } .ms.done { color: #9fe09a; text-decoration: line-through; }
+  #hpBox { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(360px, 40vw); } .cam #hpBox { left: 50%; } .hp { position: relative; height: 14px; border-radius: 3px; background: rgba(10,8,8,.72); border: 1px solid var(--line); overflow: hidden; } #hpLag, #hpFill, #shieldFill { position: absolute; left: 0; top: 0; height: 100%; width: 100%; } #hpLag { background: #f0c9a0; transition: width .9s .25s ease; } #hpFill { background: linear-gradient(180deg, #e2553d, #9a1f14); transition: width .15s; } #shieldFill { height: 4px; width: 0; background: #7df0a8; box-shadow: 0 0 8px #7df0a8; } #hpText { position: absolute; right: 7px; top: -2px; font-size: 12px; text-shadow: 0 1px 2px #000; }
+  .pets { display: flex; gap: 12px; margin-bottom: 8px; } .petc { flex: 1; font-size: 12px; text-shadow: 0 1px 3px #000; } .petc.off { opacity: .65; } .petc b { font: 600 14px var(--serif); } .petc .hp { height: 6px; margin-top: 2px; } .petc .hpf { height: 100%; transition: width .2s; } .ult { height: 3px; margin-top: 2px; background: rgba(0,0,0,.55); } .ult div { height: 100%; width: 0; background: #b98a3e; } .ult div.ready { background: #ffd36b; box-shadow: 0 0 8px #ffc040; }
+  #camBox { position: fixed; left: 16px; bottom: 18px; width: 232px; } #preview { width: 100%; aspect-ratio: 16/9; border-radius: 8px; border: 1px solid var(--line); display: block; background: #000; } .pill { display: inline-block; margin-bottom: 7px; padding: 4px 12px; border-radius: 6px; background: var(--glass); border: 1px solid var(--line); font-size: 14px; } .pill.move { color: #a7f0b0; } .pill.cast { color: #ffb46a; } .pill.bad { color: #ff9a86; }
+  #keysHelp { position: fixed; left: 16px; bottom: 18px; padding: 12px 16px; font-size: 13px; color: var(--soft); } #keysHelp b { color: var(--text); }
 
-  /* wizard */
-  #wizard { position: fixed; left: 18px; top: 34%; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; opacity: 0; transform: translateX(-60px); filter: blur(6px); }
-  #wizard.in { animation: windIn .7s ease-out forwards; }
-  #wizard.out { animation: windOut .7s ease-in forwards; }
-  @keyframes windIn { 0% { opacity: 0; transform: translateX(-80px) skewX(12deg); filter: blur(8px); } 100% { opacity: 1; transform: none; filter: none; } }
-  @keyframes windOut { 0% { opacity: 1; transform: none; filter: none; } 100% { opacity: 0; transform: translateX(-80px) skewX(-12deg); filter: blur(8px); } }
-  #wizard svg { width: 92px; height: 112px; filter: drop-shadow(0 6px 12px rgba(30,50,90,.25)); }
-  #wizText { max-width: 300px; padding: 12px 16px; font-size: 15px; line-height: 1.45; border-radius: 18px 18px 18px 4px; margin-bottom: 40px; }
-  .gust { position: absolute; left: -30px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.9); opacity: 0; }
-  #wizard.in .gust { animation: gust .8s ease-out; } #wizard.out .gust { animation: gust .8s ease-in; }
-  @keyframes gust { 0% { opacity: 0; transform: translateX(-40px) scaleX(.3); } 40% { opacity: .9; } 100% { opacity: 0; transform: translateX(160px) scaleX(1); } }
+  #pad { user-select: none; -webkit-user-select: none; } #pad .grp { position: fixed; bottom: 20px; display: grid; gap: 8px; } #pad .move { left: 18px; grid-template-columns: repeat(3, 62px); grid-auto-rows: 58px; } #pad .act { right: 18px; grid-template-columns: repeat(3, 72px); grid-auto-rows: 58px; } #petPad { right: 18px; bottom: 152px !important; grid-template-columns: repeat(4, 52px); grid-auto-rows: 42px; }
+  #pad button { --c: 0; position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--glass); font-weight: 600; font-size: 13px; line-height: 1.15; padding: 0; touch-action: none; } #pad button small { display: block; font-size: 11px; font-weight: 400; color: var(--soft); } #pad button.big { font-size: 21px; } #pad button.fire { background: linear-gradient(180deg, rgba(196,84,20,.88), rgba(96,26,6,.88)); border-color: rgba(255,180,106,.55); } #pad button.fire small { color: #ffd9b0; } #pad button::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.6); transform-origin: bottom; transform: scaleY(var(--c)); pointer-events: none; } #pad button.down, #pad button.on { border-color: var(--gold); filter: brightness(1.35); }
 
-  #toast, #heard { position: fixed; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: rgba(36,50,74,.78); color: #fff; font-size: 14px; opacity: 0; pointer-events: none; }
-  #toast { bottom: 132px; } #heard { bottom: 170px; background: rgba(255,255,255,.85); color: var(--ink); font-style: italic; }
-  #toast.show, #heard.show { animation: fadeUp 1.8s ease forwards; }
-  @keyframes fadeUp { 0% { opacity: 0; transform: translate(-50%, 8px); } 12% { opacity: 1; transform: translate(-50%, 0); } 70% { opacity: 1; } 100% { opacity: 0; } }
-  #banner { position: fixed; left: 50%; top: 16%; transform: translateX(-50%); font-size: 42px; font-weight: 800; color: #fff; letter-spacing: 1px; text-shadow: 0 3px 18px rgba(20,40,70,.45); opacity: 0; pointer-events: none; }
-  #banner.show { animation: banner 3.2s ease forwards; }
-  @keyframes banner { 0% { opacity: 0; letter-spacing: 8px; } 20% { opacity: 1; letter-spacing: 2px; } 75% { opacity: 1; } 100% { opacity: 0; } }
-  #hurt { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 120px rgba(255,40,40,.8); opacity: 0; transition: opacity .3s; }
-
-  #bigmap { position: fixed; inset: 0; background: rgba(220,235,250,.6); display: grid; place-items: center; backdrop-filter: blur(3px); }
-  #bigmapCanvas { border-radius: 24px; box-shadow: var(--shadow); }
-  #pauseCard h2 { margin: 0 0 12px; }
-  #settings { position: fixed; left: 14px; top: 64px; width: 300px; padding: 18px 20px; }
-  #settings h3 { margin: 0 0 10px; font-size: 16px; }
-  #settings label { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--soft); margin: 8px 0; gap: 10px; }
-  #settings input[type=range] { width: 140px; }
-  #settings .row { margin-top: 12px; justify-content: space-between; }
-  .small { padding: 8px 16px; font-size: 14px; }
-  .hp { position: relative; }
-  #shieldFill { position: absolute; left: 0; top: 0; height: 4px; box-shadow: 0 0 6px rgba(90,230,150,.9); width: 0; background: rgba(90,230,150,.85); border-radius: 8px; transition: width .2s; }
-  .pet { margin-top: 10px; }
-  .pet.off { opacity: .55; }
-  .pet .lbl { margin-bottom: 4px !important; }
-  .pet .hp { height: 7px; }
-  .pet .hpf { height: 100%; width: 100%; border-radius: 8px; transition: width .2s; }
-  .pet .ult { height: 3px; margin-top: 3px; border-radius: 3px; background: #eef1f6; overflow: hidden; }
-  .pet .ult div { height: 100%; width: 0; background: #ffc94a; transition: width .3s; }
-  .pet .ult div.ready { background: #ff9d1a; animation: pulse 1s ease-in-out infinite; }
-  .pet small { font-weight: 600; font-size: 10px; color: var(--soft); }
-  @keyframes pulse { 50% { opacity: .45; } }
-  #bossBar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); width: max(260px, min(620px, calc(100vw - 600px))); text-align: center; pointer-events: none; animation: bossIn .8s ease; }
-  #bossBar .nm { font-size: 20px; font-weight: 800; color: #fff; text-shadow: 0 2px 10px rgba(20,40,70,.55); }
-  #bossBar .tt { font-size: 12px; font-weight: 600; color: rgba(255,255,255,.9); text-shadow: 0 1px 6px rgba(20,40,70,.6); margin-bottom: 6px; letter-spacing: .5px; }
-  #bossBar .track { height: 12px; border-radius: 3px; background: rgba(20,24,34,.6); border: 1px solid rgba(255,255,255,.55); overflow: hidden; }
-  #bossFill { height: 100%; width: 100%; background: linear-gradient(90deg, #b3261e, #e0473a); transition: width .25s ease; }
-  #bossFill.p2 { background: linear-gradient(90deg, #8e1c8e, #e0473a); }
-  @keyframes bossIn { from { opacity: 0; transform: translate(-50%, 12px); } }
-  #summon { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); font-size: 22px; font-weight: 800; color: #fff; text-shadow: 0 0 3px rgba(30,15,60,.9), 0 2px 14px rgba(40,20,80,.8); opacity: 0; pointer-events: none; white-space: nowrap; }
-  #summon.show { animation: fadeUp 2.4s ease forwards; }
+  #wizard { position: fixed; left: 18px; top: 74px; display: flex; align-items: flex-start; gap: 12px; pointer-events: none; opacity: 0; transform: translateX(-340px); transition: transform .6s cubic-bezier(.2,.8,.2,1), opacity .4s; } #wizard.in { opacity: 1; transform: none; } #wizFace { width: 128px; height: 128px; border: 2px solid var(--gold2); outline: 4px solid rgba(18,17,20,.6); flex: none; } #wizText { max-width: 330px; padding: 12px 16px; font: 17px/1.45 var(--serif); margin-top: 8px; }
+  #toast, #heard { position: fixed; left: 50%; transform: translateX(-50%); padding: 6px 16px; border-radius: 6px; background: var(--glass); border: 1px solid var(--line); opacity: 0; pointer-events: none; white-space: nowrap; } #toast { bottom: 122px; } #heard { bottom: 162px; font-style: italic; color: var(--soft); } #heard.ok { color: #a7f0b0; border-color: rgba(123,224,138,.5); } #toast.show, #heard.show { animation: up 2s ease forwards; } @keyframes up { 0% { opacity: 0; } 10%, 72% { opacity: 1; } 100% { opacity: 0; } }
+  #banner { position: fixed; left: 0; right: 0; top: 17%; text-align: center; opacity: 0; pointer-events: none; text-shadow: 0 2px 18px rgba(0,0,0,.75); } #bannerT { font: 600 clamp(40px, 5.4vw, 68px)/1.1 var(--serif); color: #fbeccb; } #bannerS { font: italic 19px var(--serif); color: #e4d6b8; } #banner.show { animation: ban 3.8s ease forwards; } @keyframes ban { 0% { opacity: 0; transform: translateY(10px); } 18%, 74% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+  #summon { position: fixed; left: 50%; bottom: 205px; transform: translateX(-50%); font: 600 24px var(--serif); text-shadow: 0 2px 12px #000; opacity: 0; pointer-events: none; white-space: nowrap; } #summon.show { animation: up 2.4s ease forwards; }
+  #bossBar { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); width: min(560px, calc(100vw - 460px)); min-width: 260px; text-align: center; pointer-events: none; text-shadow: 0 2px 10px #000; } #bossName { font: 600 27px/1.1 var(--serif); color: #fbeccb; } #bossTitle { font: italic 14px var(--serif); color: #d8c9a8; margin-bottom: 6px; } #bossBar .track { height: 12px; background: rgba(8,6,6,.74); border: 1px solid var(--gold2); border-radius: 2px; overflow: hidden; } #bossFill { height: 100%; width: 100%; background: linear-gradient(180deg, #d8402c, #7c150c); transition: width .25s ease; } #bossFill.p2 { background: linear-gradient(180deg, #ff7a2a, #a82008); }
+  #bigmap { position: fixed; inset: 0; background: rgba(8,8,12,.72); display: grid; place-items: center; } #bigmapCanvas { border-radius: 6px; border: 3px solid var(--gold2); box-shadow: 0 20px 70px #000; }
+  #settings { position: fixed; left: 16px; top: 68px; width: 340px; max-height: calc(100vh - 90px); overflow: auto; padding: 18px 20px; z-index: 5; background: rgba(18,17,20,.92); } #settings h3 { font-size: 17px; color: var(--gold); margin: 14px 0 4px; } #settings h3:first-child { margin-top: 0; } #settings label { display: flex; justify-content: space-between; align-items: center; font-size: 14px; margin: 7px 0; gap: 10px; } #settings input[type=range] { width: 140px; accent-color: var(--gold); } #settings input[type=checkbox] { accent-color: var(--gold); width: 17px; height: 17px; } #settings select { width: 170px; background: #26232a; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; } #settings .row { margin-top: 14px; justify-content: space-between; }
+  @media (max-width: 1080px) { #hpBox { width: 26vw; } } @media (prefers-reduced-motion: reduce) { #wizard { transition: opacity .2s; transform: none; } }
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -133,115 +54,52 @@
 <div id="game"></div>
 <video id="cam" playsinline muted hidden></video>
 
-<section id="menu">
-  <div class="inner">
-    <h1>Lost<span>Mage</span></h1>
-    <p class="tag">A wizard student, lost in a bright open world.<br>Your body moves the mage. Your hands cast fire. Your voice gives orders.</p>
-    <div class="gpick">
-      <button class="gcard" data-g="male"><b>Male mage</b><small>Battle-mage</small></button>
-      <button class="gcard" data-g="female"><b>Female mage</b><small>Robed sorceress</small></button>
-    </div>
-    <p class="choose">How do you want to play? With your body (camera + voice), or with on-screen buttons and keys.</p>
-    <div class="row">
-      <button id="startBtn" class="btn" disabled>Loading world...</button>
-      <button id="kbBtn" class="btn alt" disabled>Play with buttons</button>
-    </div>
-    <div id="startErr"></div>
-    <p class="note">Needs a webcam and a microphone, on a desktop. Sit at your desk with your head and shoulders in view.<br>
-      The camera video stays on your device. Voice commands use your browser's speech recognition.</p>
-  </div>
-</section>
+<section id="menu"><div class="inner">
+  <h1>LostMage</h1>
+  <p class="tag">You are a young wizard, lost in an old land. Your body moves the mage, your hands throw fire, and your voice calls dragons.</p>
+  <div class="gpick"><button class="gcard" data-g="male"><b>Male mage</b><small>Battle-mage</small></button><button class="gcard" data-g="female"><b>Female mage</b><small>Sorceress</small></button></div>
+  <div id="loadBox"><div class="track"><div id="loadBar"></div></div><div id="loadMsg">Loading...</div></div>
+  <div class="row" id="startRow" hidden><button id="startBtn" class="btn">Play with camera</button><button id="kbBtn" class="btn alt">Play with buttons</button></div>
+  <div id="startErr"></div>
+  <p class="note">For the camera: sit at your desk with your head and shoulders in view. The video stays on your computer. Voice commands use your browser's speech recognition. The first visit takes a little longer, because your browser builds the whole world itself.</p>
+</div></section>
 
-<section id="calib" class="center card" hidden>
-  <h2>Calibration</h2>
-  <canvas id="calibCam" width="320" height="180"></canvas>
-  <div id="calibRing"></div>
-  <p id="calibMsg">Sit up straight and look at the screen</p>
-</section>
-
-<section id="spellPick" class="center card" hidden>
-  <h2>Choose your magic</h2>
-  <p>Say its name out loud.</p>
-  <div class="spells"><button id="fireCard">Fire<small>say "Fire"</small></button></div>
-  <p id="spellFallback" hidden>Voice is not supported in this browser: click the card. (Chrome or Edge recommended.)</p>
-</section>
+<section id="calib" class="center glass" hidden><h2>Sit up straight</h2><canvas id="calibCam" width="480" height="270"></canvas><div id="calibRing"></div><p id="calibMsg">Look at the screen</p></section>
+<section id="spellPick" class="center glass" hidden><h2>Choose your magic</h2><p>Say its name out loud, or click it.</p><button id="fireCard">Fire<small>say “fire”</small></button><p id="spellFallback" hidden>This browser cannot listen to your voice. Chrome or Edge can.</p></section>
 
 <div id="hud" hidden>
-  <div class="tl"><button id="pauseBtn" class="round" title="Pause (say &quot;pause&quot;)">❚❚</button><button id="gearBtn" class="round" title="Settings">⚙</button></div>
-  <div id="miniWrap">
-    <canvas id="mini" width="180" height="180"></canvas>
-    <div id="progress" class="card"><div class="ms" data-n="Centaur"></div><div class="bar"></div><div class="ms" data-n="Hydra"></div><div class="bar"></div><div class="ms" data-n="Dragon"></div></div>
-  </div>
-  <div id="hpBox" class="card"><div class="lbl"><span>HEALTH</span><span id="hpText">100</span></div><div class="hp"><div id="hpFill"></div><div id="shieldFill"></div></div>
-    <div class="pet" id="pet_vex" hidden><div class="lbl"><span style="color:#8a4dff">VEX <small id="petNote_vex"></small></span><span>1 · Q</span></div><div class="hp"><div class="hpf" id="petHp_vex" style="background:#9b5cff"></div></div><div class="ult"><div id="petUlt_vex"></div></div></div>
-    <div class="pet" id="pet_lumi" hidden><div class="lbl"><span style="color:#1f9a58">LUMI <small id="petNote_lumi"></small></span><span>2 · E</span></div><div class="hp"><div class="hpf" id="petHp_lumi" style="background:#3cc97a"></div></div><div class="ult"><div id="petUlt_lumi"></div></div></div>
-  </div>
-  <div id="bossBar" hidden><div class="nm" id="bossName"></div><div class="tt" id="bossTitle"></div><div class="track"><div id="bossFill"></div></div></div>
+  <div class="tl"><button id="pauseBtn" class="round glass" title="Pause (P)">❚❚</button><button id="gearBtn" class="round glass" title="Settings">⚙</button><span id="mic"></span></div>
+  <div id="miniWrap"><canvas id="mini" width="360" height="360"></canvas><div id="progress" class="glass"><span class="ms">Centaur</span><span class="ms">Hydra</span><span class="ms">Dragon</span></div></div>
+  <div id="hpBox"><div class="pets">
+      <div class="petc" id="pet_vex" hidden><b style="color:#c9a2ff">Vex</b> <span id="petNote_vex"></span><div class="hp"><div class="hpf" id="petHp_vex" style="background:#9b5cff"></div></div><div class="ult"><div id="petUlt_vex"></div></div></div>
+      <div class="petc" id="pet_lumi" hidden><b style="color:#8ff0b0">Lumi</b> <span id="petNote_lumi"></span><div class="hp"><div class="hpf" id="petHp_lumi" style="background:#3cc97a"></div></div><div class="ult"><div id="petUlt_lumi"></div></div></div></div>
+    <div class="hp"><div id="hpLag"></div><div id="hpFill"></div><div id="shieldFill"></div><span id="hpText">100</span></div></div>
+  <div id="bossBar" hidden><div id="bossName"></div><div id="bossTitle"></div><div class="track"><div id="bossFill"></div></div></div>
   <div id="summon"></div>
   <div id="pad" hidden>
-    <div class="grp move">
-      <button data-key="KeyA" class="big" title="Turn left (A)">⟲</button>
-      <button data-key="KeyW" class="big" title="Walk (W)">▲</button>
-      <button data-key="KeyD" class="big" title="Turn right (D)">⟳</button>
-      <button data-key="Space" title="Jump (Space)">Jump<small>Space</small></button>
-      <button data-toggle="ShiftLeft" id="runBtn" title="Run on / off (Shift)">Run<small>Shift</small></button>
-      <button data-key="KeyC" title="Roll (C)">Roll<small>C</small></button>
-    </div>
-    <div class="grp pets" id="petPad" hidden>
-      <button class="pet" data-key="Digit1" id="pb_vex1">Vex<small>1</small></button>
-      <button class="pet" data-key="KeyQ" id="pb_vexQ">Vex ult<small>Q</small></button>
-      <button class="pet" data-key="Digit2" id="pb_lumi2">Lumi<small>2</small></button>
-      <button class="pet" data-key="KeyE" id="pb_lumiE">Lumi ult<small>E</small></button>
-    </div>
-    <div class="grp act">
-      <button data-key="KeyF" class="fire">Fireball<small>F</small></button>
-      <button data-key="KeyG" class="fire">Bomb<small>G</small></button>
-      <button data-key="KeyB" class="fire">Beam<small>hold B</small></button>
-      <button data-key="KeyV" class="fire">Sparks<small>V</small></button>
-      <button data-key="KeyZ">Pet hit<small>Z</small></button>
-      <button data-key="KeyM">Map<small>M</small></button>
-    </div>
+    <div class="grp move"><button data-key="KeyA" class="big" title="Turn left">⟲<small>A</small></button><button data-key="KeyW" class="big" title="Walk">▲<small>W</small></button><button data-key="KeyD" class="big" title="Turn right">⟳<small>D</small></button><button data-key="Space">Jump<small>Space</small></button><button id="runBtn">Run<small>Shift</small></button><button data-key="KeyC">Roll<small>C</small></button></div>
+    <div class="grp" id="petPad" hidden><button data-key="Digit1" id="pb_vex1">Vex<small>1</small></button><button data-key="KeyQ" id="pb_vexQ">Orb<small>Q</small></button><button data-key="Digit2" id="pb_lumi2">Lumi<small>2</small></button><button data-key="KeyE" id="pb_lumiE">Heal<small>E</small></button></div>
+    <div class="grp act"><button data-key="KeyF" class="fire" id="cd_f">Fireball<small>F</small></button><button data-key="KeyG" class="fire" id="cd_g">Bomb<small>G</small></button><button data-key="KeyB" class="fire">Beam<small>hold B</small></button><button data-key="KeyV" class="fire" id="cd_v">Sparks<small>V</small></button><button data-key="KeyZ">Vex hit<small>Z</small></button><button data-key="KeyM">Map<small>M</small></button></div>
   </div>
-  <canvas id="preview" width="192" height="108" hidden></canvas>
-  <div id="keysHelp" class="card" hidden><b>Keyboard</b><br>W walk · Shift+W run · A/D turn<br>Space jump · C roll<br>F fireball · G fire-bomb · hold B beam · V sparks<br>M map · P pause<br>1 / 2 call or send away Vex / Lumi<br>Z / X pet attack · Q / E pet ultimate</div>
+  <div id="camBox" hidden><span id="sense" class="pill">Ready</span><canvas id="preview" width="384" height="216"></canvas></div>
+  <div id="keysHelp" class="glass" hidden><b>W</b> walk, <b>Shift</b> run, <b>A D</b> turn, <b>Space</b> jump, <b>C</b> roll<br><b>F</b> fireball, <b>G</b> bomb, <b>B</b> beam, <b>V</b> sparks, <b>M</b> map, <b>P</b> pause<br><b>1 2</b> call Vex or Lumi, <b>Z X</b> they attack, <b>Q E</b> their big powers</div>
 </div>
 
-<div id="wizard">
-  <div class="gust" style="top:30px;width:120px"></div><div class="gust" style="top:60px;width:90px;animation-delay:.1s"></div><div class="gust" style="top:88px;width:140px;animation-delay:.05s"></div>
-  <svg viewBox="0 0 92 112" aria-hidden="true">
-    <path d="M14 110 Q16 70 46 62 Q76 70 78 110 Z" fill="#5a4a8a"/>
-    <path d="M30 110 L46 70 L62 110 Z" fill="#6c5aa6"/>
-    <circle cx="46" cy="44" r="17" fill="#f2d2b4"/>
-    <path d="M28 46 Q30 88 46 96 Q62 88 64 46 Q58 60 46 58 Q34 60 28 46 Z" fill="#f4f4f6"/>
-    <path d="M38 50 Q46 46 54 50 Q50 54 46 52 Q42 54 38 50 Z" fill="#e7e7ec"/>
-    <path d="M30 36 Q36 30 42 35" stroke="#ddd" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M50 35 Q56 30 62 36" stroke="#ddd" stroke-width="3" fill="none" stroke-linecap="round"/>
-    <circle cx="39" cy="41" r="2.2" fill="#2a2a3a"/><circle cx="53" cy="41" r="2.2" fill="#2a2a3a"/>
-    <path d="M24 30 Q46 22 68 30 L60 26 Q50 -6 34 4 Q42 10 40 26 Z" fill="#3f3470"/>
-    <path d="M22 31 Q46 22 70 31 Q46 36 22 31 Z" fill="#4c3f86"/>
-    <circle cx="35" cy="5" r="3" fill="#ffd36b"/>
-  </svg>
-  <div id="wizText" class="card"></div>
-</div>
-
-<div id="toast"></div><div id="heard"></div><div id="banner"></div><div id="hurt"></div>
+<div id="wizard"><div id="wizFace"></div><div id="wizText" class="glass"></div></div>
+<div id="toast"></div><div id="heard"></div><div id="banner"><div id="bannerT"></div><div id="bannerS"></div></div>
 <div id="bigmap" hidden><canvas id="bigmapCanvas"></canvas></div>
-<section id="pauseCard" class="center card" hidden><h2>Paused</h2><p>Say "resume" or press the button.</p><br><button id="resumeBtn" class="btn small">Resume</button></section>
-<section id="settings" class="card" hidden>
-  <h3>Settings</h3>
-  <label>Walk / run sensitivity <input id="s_walk" type="range" min="0.5" max="2" step="0.05"></label>
-  <label>Turn sensitivity <input id="s_turn" type="range" min="0.5" max="2" step="0.05"></label>
-  <label>Jump sensitivity <input id="s_jump" type="range" min="0.5" max="2" step="0.05"></label>
-  <label>Roll sensitivity <input id="s_roll" type="range" min="0.5" max="2" step="0.05"></label>
-  <label>Dead zone <input id="s_dead" type="range" min="0.3" max="2.5" step="0.05"></label>
-  <label>Camera distance <input id="s_camDist" type="range" min="3" max="12" step="0.1"></label>
-  <label>Camera height <input id="s_camHeight" type="range" min="1" max="6" step="0.1"></label>
-  <label>Camera preview <input id="s_preview" type="checkbox"></label>
-  <label>Flip turning (if left / right feel swapped) <input id="s_flipTurn" type="checkbox"></label>
-  <label>Wizard voice <input id="s_wizVoice" type="checkbox"></label>
-  <label>On-screen buttons <input id="s_pad" type="checkbox"></label>
+<section id="pauseCard" class="center glass" hidden><h2>Paused</h2><p>Say “resume”, press P, or click.</p><br><button id="resumeBtn" class="btn small">Resume</button></section>
+<section id="settings" class="glass" hidden>
+  <h3>Picture and sound</h3>
+  <label>Graphics <select id="s_gfx"><option value="auto">Automatic</option><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+  <label>Sounds <input id="s_sfx" type="range" min="0" max="1.4" step="0.05"></label><label>Music <input id="s_music" type="range" min="0" max="1" step="0.05"></label>
+  <label>Wizard speaks <input id="s_wizVoice" type="checkbox"></label><label>His voice <select id="s_voiceName"></select></label><button id="testVoice" class="btn alt small">Test his voice</button>
+  <h3>Body control</h3>
+  <label>Walk sensitivity <input id="s_walk" type="range" min="0.5" max="2" step="0.05"></label><label>Turn sensitivity <input id="s_turn" type="range" min="0.5" max="2" step="0.05"></label><label>Jump sensitivity <input id="s_jump" type="range" min="0.5" max="2" step="0.05"></label><label>Roll sensitivity <input id="s_roll" type="range" min="0.5" max="2" step="0.05"></label><label>Ignore small moves <input id="s_dead" type="range" min="0.3" max="2.5" step="0.05"></label><label>Swap left and right <input id="s_flipTurn" type="checkbox"></label><label>Show my camera <input id="s_preview" type="checkbox"></label>
+  <h3>View</h3>
+  <label>Camera distance <input id="s_camDist" type="range" min="3" max="12" step="0.1"></label><label>Camera height <input id="s_camHeight" type="range" min="1" max="6" step="0.1"></label><label>On-screen buttons <input id="s_pad" type="checkbox"></label>
   <div class="row"><button id="recal" class="btn small">Re-calibrate</button><button id="closeSettings" class="link">Close</button></div>
 </section>
-
 <script type="module" src="game/main.js"></script>
 </body>
 </html>

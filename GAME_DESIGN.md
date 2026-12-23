@@ -86,15 +86,15 @@ No levels, skill only. Auto-save in the browser.
 
 ## Name and look
 - Name / domain: **LostMage**
-- Interface: clean white and soft
+- Interface: dark glass, warm text, gold lines, book-style titles
 
 ## Settings
 - Movement sensitivity sliders (walk/run, turn, jump, roll) + dead zone; re-calibrate button
 - Camera distance / height (always third person)
 - Any hand casts any spell (no left/right setting)
-- Microphone is required (voice commands have no button fallback)
-- Graphics: always medium (no option)
-- Sound: always on, medium (use the computer's volume)
+- Voice commands also have buttons and keys
+- Graphics: automatic, or Low / Medium / High
+- Sound and music volume sliders, wizard voice picker
 - No colourblind mode
 - Languages: English, Spanish, Chinese, Korean, Hindi, German, French, Vietnamese, Russian, Arabic, Uzbek, Japanese, Portuguese (Brazil), Indonesian. Start English only, translate at the end
   (voice commands and the old wizard's lines in each language; Arabic needs a right-to-left layout)
@@ -102,4 +102,4 @@ No levels, skill only. Auto-save in the browser.
 - Difficulty: Normal only (for now)
 
 ## Open
-Art: goblin 1, orc 1, dragon 1 (boss style), Vex 1; options pending for mage (m/f), Lumi, centaur, hydra, elf. Camera preview in corner (yes/no).
+Art: all original, made by code (2026-12-23). Nothing open.

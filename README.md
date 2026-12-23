@@ -10,7 +10,8 @@ Run a local server in this folder and open it (the camera needs localhost or htt
     python -m http.server 8080
 
 - http://localhost:8080 : the game
-- http://localhost:8080/lab.html : model lab (all characters, views, animation buttons)
+- http://localhost:8080/lab.html : model lab (every character up close, all moves)
+- http://localhost:8080/world.html : world lab (fly around the island)
 - http://localhost:8080/fire.html : the first Fire prototype (2D, mirrored camera)
 
 Use Chrome or Edge (voice commands use the browser's speech recognition).
@@ -32,14 +33,22 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks, M map, P pau
 1 / 2 call or send away Vex / Lumi, Z / X pet attack, Q / E pet ultimate.
 
 ## Code
-- `game/main.js`: game loop, player, camera, mobs, spells, HUD, old wizard, voice, save
-- `game/world.js`: the island (terrain, districts, lake, hills, trees, sky, map image)
-- `game/tracking.js`: MediaPipe Pose + Hands -> walk / turn / jump / roll + hand gestures
-- `game/fx.js`: 3D fire particles and the beam
-- `game/models.js`: all characters (shared with the lab)
-- `game/bosses.js`: the 3 boss models and their eased moves (shared with the lab)
-- `game/encounters.js`: boss fights (wind-ups, phase 2 at half health, reset when you leave, respawn 100 m out) and pets
-- `src/gestures.js`: hand pose reader from the Fire prototype
+- `game/main.js`: game loop, player, camera, mobs, spells, HUD, old wizard, save, loading order
+- `game/world.js`: the island: ground, water, sky, clouds, grass, trees, rocks, arenas, map image
+- `game/tracking.js`: camera -> walk, turn, jump, roll (MediaPipe Pose) and hands (MediaPipe Hands)
+- `game/voice.js`: the wizard's speech, voice picker, and listening for spoken commands
+- `game/sound.js`: all sounds and music, made on the spot with WebAudio (no files)
+- `game/fx.js`: fire, smoke, sparks, dust, water spray, beam, shock rings, fire light
+- `game/look.js`: glow, film colours, and automatic quality (keeps it smooth on slow laptops)
+- `game/models.js`: characters: load, play a move, cast while walking, cloth, detail levels
+- `game/bosses.js`: the 3 bosses and their moves
+- `game/encounters.js`: boss fights and pets
+- `game/check.js`: developer helper, contact sheets of the running game
+- `game/art/`: the art workshop. Every character, plant, rock and texture is modelled by code:
+  shapes on bones -> skin mesh with hair, cloth and paint -> moves. It runs in background workers,
+  and the result is kept in the browser (IndexedDB), so the second visit starts in seconds.
+  After changing anything in here, raise `VERSION` in `surface.js`.
+- `src/gestures.js`: hand pose reader (fist, punch, fling, beam, snap)
 
 ## Done / next
 - Done: world with 3 districts, start screen, calibration, spell choice by voice, body controls,
@@ -49,4 +58,6 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks, M map, P pau
   breath; phase 2 flies, circles, breathes and rains fireballs). Needs Centaur + Hydra first.
 - Pets: Vex (from the Centaur) shoots small purple bolts, ultimate = big homing orb.
   Lumi (from the Hydra) builds a shield on you, ultimate = full heal. Pets die and come back after 5 min.
-- Next: sounds, the centaur model from Sketchfab (waiting for the download)
+- Graphics: Automatic, Low, Medium or High in the settings.
+- Credits: everything in the world is original and made by code. Libraries: three.js, MediaPipe.
+- Next: more spell types, more languages

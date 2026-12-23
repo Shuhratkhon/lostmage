@@ -4,8 +4,10 @@
 // smooth wind-up you can read and dodge (roll), and all movement is eased.
 // Pets: Vex (from the Centaur) and Lumi (from the Hydra), called by voice.
 import * as THREE from 'three';
-import { makeCentaur, makeHydra, makeDragon, clamp01, smooth, easeOut } from './bosses.js';
-import { makeVex, makeLumi, play } from './models.js';
+import { makeCentaur, makeHydra, makeDragon, bossFx, clamp01, smooth, easeOut } from './bosses.js';
+import { makeVex, makeLumi, play, creature, dispose, flash } from './models.js';
+import { coreMesh, noiseTex } from './fx.js';
+import { sfx } from './sound.js';
 import { BOSSES, groundAt, WATER } from './world.js';
 
 const V3 = THREE.Vector3;
@@ -19,13 +21,15 @@ export function setupEncounters(G) {
   const { scene, fire, player } = G;
   const save = G.save;
   save.pets = save.pets ?? {};
-  const projs = []; // boss + pet projectiles owned here
+  const projs = [];
+  bossFx.dust = (p, s) => fire.dust(p, s); bossFx.splash = (p, s) => splash(p, s); bossFx.sound = (n, p, k) => sfx(n, p.clone(), k, n === 'screech' ? undefined : undefined); bossFx.shake = k => G.shake(k);
+  const eye = () => player.pos.clone().add(new V3(0, 1.3, 0)), glow = (b, k) => b.skins.forEach(o => flash(o, k));
 
   // ---------- generic boss shell ----------
   function shell(def, model, extra) {
     const b = {
       def, model, st: model.st, hp: 1, maxHp: extra.hp, phase: 1, state: 'dormant', t0: 0, act: null, actT: 0, next: 0,
-      speed: 0, yaw: 0, hitCd: 0, ...extra,
+      speed: 0, yaw: 0, hitCd: 0, skins: model.necks ? [model.B.children[0], ...model.necks.map(n => n.c)] : [model.obj], ...extra,
     };
     b.hp = b.maxHp;
     model.obj.visible = false;
@@ -50,7 +54,7 @@ export function setupEncounters(G) {
       const fast = b.phase === 2 ? 0.7 : 1;
       if (b.act) return;
       if (t < b.next) return;
-      if (d < 14.5) b.act = { kind: 'thrust', t0: t };
+      if (d < 13.5) b.act = { kind: 'thrust', t0: t };
       else if (b.phase === 2 && Math.random() < 0.35) b.act = { kind: 'throw', t0: t };
       else if (d > 16 && Math.random() < 0.55) b.act = { kind: 'dash', t0: t };
       else b.act = { kind: 'approach', t0: t };
@@ -66,12 +70,12 @@ export function setupEncounters(G) {
       } else if (a.kind === 'thrust') {
         const wind = 0.75 * f, el = t - a.t0;
         if (el < wind) { m.set('Windup', t); turn = 4; }
-        else if (el < wind + 0.55) { m.set('Attack', t); turn = 0; if (!a.hit && el > wind + 0.18) { a.hit = true; const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)); const along = v.dot(fw), side = v.clone().addScaledVector(fw, -along).length(); if (along > 0 && along < b.reach && side < 2.5) G.hurtPlayer(22, t, 'spear'); hurtPets(b.pos.clone().addScaledVector(fw, 8), 4, 15, t); } }
+        else if (el < wind + 0.55) { m.set('Attack', t); turn = 0; want = el < wind + 0.22 ? 9 : 0; if (!a.hit && el > wind + 0.18) { a.hit = true; sfx('swing', b.pos, 2.4); G.shake(0.15); const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)); const along = v.dot(fw), side = v.clone().addScaledVector(fw, -along).length(); if (along > 0 && along < b.reach && side < 2.5) G.hurtPlayer(22, t, 'spear'); hurtPets(b.pos.clone().addScaledVector(fw, 8), 4, 15, t); } }
         else if (el < wind + 1.2) { m.set('Idle', t); turn = 1.5; }
         else { b.act = null; b.next = t + 0.5 * f; }
       } else if (a.kind === 'dash') {
         const wind = 0.95 * f, el = t - a.t0;
-        if (el < wind) { m.set('Windup', t); turn = 5; if (Math.random() < dt * 12) fire.add(b.pos.x + rand(-3, 3), b.pos.y + 0.3, b.pos.z + rand(-3, 3), 0, 1.5, 0, 0.8, 1.5, 2); }
+        if (el < wind) { m.set('Windup', t); turn = 5; if (Math.random() < dt * 5) fire.dust(b.pos.clone().add(new V3(rand(-2, 2), 0.2, rand(-2, 2))), 1.2); }
         else {
           if (!a.dir) { a.dir = flat(player.pos).sub(flat(b.pos)).normalize(); a.len = Math.min(d + 10, 2 * def.r - 8); a.from = b.pos.clone(); }
           face = Math.atan2(a.dir.x, a.dir.z); turn = 8;
@@ -81,7 +85,7 @@ export function setupEncounters(G) {
           if (!a.hit) { const v = flat(player.pos).sub(flat(b.pos)); if (v.length() < 5 && b.speed > 8) { a.hit = true; G.hurtPlayer(30, t, 'dash'); } }
           hurtPets(b.pos, 5, 20, t);
           if ((gone >= a.len - 6 && b.speed < 1) || el > wind + 3.5) { b.act = null; b.next = t + 0.9 * f; }
-          if (Math.random() < dt * 30) fire.add(b.pos.x + rand(-2, 2), b.pos.y + 0.3, b.pos.z + rand(-2, 2), 0, 1, 0, 1, 2.5, 2);
+          if (Math.random() < dt * 9) fire.dust(b.pos.clone().add(new V3(rand(-1.5, 1.5), 0.2, rand(-1.5, 1.5))), 1.6);
         }
       } else if (a.kind === 'throw') {
         const wind = 0.7 * f, el = t - a.t0;
@@ -92,8 +96,7 @@ export function setupEncounters(G) {
             a.thrown = true; st.spearOut = false;
             const from = m.spearTip(), lead = player.pos.clone().add(new V3(0, 1, 0)).addScaledVector(G.fwdOf(player.yaw), player.speed * 0.5);
             const vel = lead.sub(from).normalize().multiplyScalar(34);
-            const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 6), new THREE.MeshStandardMaterial({ color: 0x5a3a22 }));
-            const tipM = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.4, 4), new THREE.MeshStandardMaterial({ color: 0xdfe5ea, metalness: 0.8, roughness: 0.3 })); tipM.position.y = 5.1; sp.add(tipM);
+            const sp = creature('spear', { cull: false }); sp.scale.setScalar(5.6); sfx('swing', from, 3);
             scene.add(sp);
             projs.push({ kind: 'spear', pos: from, vel, life: 2.5, dmg: 20, r: 1.2, mesh: sp, align: true });
           }
@@ -107,7 +110,7 @@ export function setupEncounters(G) {
       const np = b.pos.clone().addScaledVector(fw, b.speed * dt);
       if (flat(np).distanceTo(flat(def.pos)) < def.r - 5) b.pos.copy(np); else b.speed *= 0.9;
       b.pos.y = groundAt(b.pos.x, b.pos.z);
-      m.obj.position.copy(b.pos); m.obj.rotation.y = b.yaw;
+      m.obj.position.copy(b.pos); m.obj.rotation.y = b.yaw; m.speed = b.speed; m.look = eye();
       m.tick(t);
     };
     b.lines = { wake: 'The Centaur! Watch the spear: when he rears back, roll.', phase2: 'He is angry now. Faster, and he throws that spear.', win: 'The Centaur falls! A purple spirit-dragon was bound to him. Vex is yours now. Say "come Vex".' };
@@ -120,7 +123,7 @@ export function setupEncounters(G) {
     const S = 1.6; m.obj.scale.setScalar(S);
     const b = shell(def, m, { hp: 1400, key: 'hydra' });
     const ring = def.r + 8;
-    b.reset = () => { b.ang = 0; b.dive = 0; b.act = null; b.headsLost = 0; m.necks.forEach(nk => (nk.deadAt = -1)); m.set('Idle', 0); place(); };
+    b.reset = () => { b.ang = 0; b.dive = 0; b.act = null; b.headsLost = 0; m.revive(); m.set('Idle', 0); place(); };
     const place = () => { b.pos = def.pos.clone().add(new V3(Math.sin(b.ang) * ring, -0.6, Math.cos(b.ang) * ring)); b.yaw = b.ang + Math.PI; };
     b.reset();
     b.spheres = () => {
@@ -161,15 +164,14 @@ export function setupEncounters(G) {
           if (!a.shot[h] && el > 0.8 + k * 0.12) {
             a.shot[h] = true;
             const from = m.mouthPos(h), to = player.pos.clone().add(new V3(0, 1, 0)).addScaledVector(G.fwdOf(player.yaw), player.speed * 0.4);
-            const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10), new THREE.MeshStandardMaterial({ color: 0x8fd6ff, emissive: 0x2a7fd6, emissiveIntensity: 0.6, transparent: true, opacity: 0.9 }));
-            scene.add(mesh);
+            const mesh = coreMesh(0.42, 0x3f9fc0); scene.add(mesh); sfx('splash', from, 0.6);
             projs.push({ kind: 'water', pos: from, vel: to.sub(from).normalize().multiplyScalar(19), life: 3, dmg: 11, r: 0.9, mesh, color: new THREE.Color(0x9fdcff) });
           }
         });
         if (el > 1.5) { m.set('Idle', t); b.act = null; b.next = t + 1.3 * f; }
       } else if (a.kind === 'slam') {
         const el = t - a.t0;
-        if (!a.started) { a.started = true; m.attackHeads = alive; m.set('Attack', t); }
+        if (!a.started) { a.started = true; m.attackHeads = alive; m.set('Attack', t); sfx('growl', b.pos, 1, 'hydra'); }
         if (!a.hit && el > 0.85) {
           a.hit = true; G.shake(0.5);
           const front = b.pos.clone().addScaledVector(new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), 9 * S).setY(1.2);
@@ -191,7 +193,7 @@ export function setupEncounters(G) {
         } else { m.dive = 0; b.act = null; b.lastDive = t; b.next = t + 0.6; }
       }
       b.yaw = angTo(b.yaw, b.ang + Math.PI, 3, dt);
-      m.obj.position.copy(b.pos); m.obj.rotation.y = b.yaw;
+      m.obj.position.copy(b.pos); m.obj.rotation.y = b.yaw; m.look = eye();
       m.tick(t);
     };
     b.lines = { wake: 'The Hydra! When she dives, get away from the edge.', phase2: 'Half her heads are ash. She is getting desperate.', win: 'The Hydra sinks! A green spirit-dragon rises from the lake. Lumi is yours now. Say "come Lumi".' };
@@ -202,25 +204,25 @@ export function setupEncounters(G) {
   {
     const def = BOSSES[2], st = { name: 'Idle', t0: 0 }, m = makeDragon(st); m.st = st;
     const b = shell(def, m, { hp: 1900, key: 'dragon' });
-    b.reset = () => { b.pos = def.pos.clone().add(new V3(0, 0, -15)); b.alt = 4; b.yaw = 0; b.vel = new V3(); b.act = null; b.orbit = 0; m.set('Idle', 0); };
+    b.reset = () => { b.pos = def.pos.clone().add(new V3(0, 0, -15)); b.alt = 0; b.yaw = 0; b.vel = new V3(); b.act = null; b.orbit = 0; m.set('Idle', 0); };
     b.reset();
     b.locked = () => !(save.bosses.includes('centaur') && save.bosses.includes('hydra'));
-    b.spheres = () => [{ c: m.inner.localToWorld(new V3(0, 4.2, 1)), r: 4.2 }, { c: m.mouth(), r: 2 }];
+    b.spheres = () => [{ c: m.inner.localToWorld(new V3(0, 3.8, 1)), r: 2.7 }, { c: m.inner.localToWorld(new V3(0, 3.5, -2)), r: 2.2 }, { c: m.mouth(), r: 1.7 }];
     b.think = (t, dt, toP, d) => {
       if (b.act || t < b.next) return;
-      if (b.phase === 1) b.act = d < 15 ? { kind: 'bite', t0: t } : Math.random() < 0.6 ? { kind: 'breath', t0: t } : { kind: 'close', t0: t };
+      if (b.phase === 1) b.act = d < 13 ? { kind: 'bite', t0: t } : Math.random() < 0.6 ? { kind: 'breath', t0: t } : { kind: 'close', t0: t };
       else b.act = Math.random() < 0.5 ? { kind: 'circle', t0: t } : Math.random() < 0.5 ? { kind: 'breath', t0: t, air: true } : { kind: 'volley', t0: t };
     };
     const breathDir = new V3(0, -0.3, 1);
     b.run = (t, dt, toP, d) => {
       const a = b.act;
       const g0 = groundAt(b.pos.x, b.pos.z);
-      let wantPos = null, face = Math.atan2(toP.x, toP.z), altWant = b.phase === 2 ? 15 : 4, turn = 2.5;
-      if (!a) { m.set('Idle', t); wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -20); }
-      else if (a.kind === 'close') { m.set('Walk', t); wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -11); if (d < 14 || t - a.t0 > 3) { b.act = null; b.next = t + 0.2; } }
+      let wantPos = null, face = Math.atan2(toP.x, toP.z), altWant = b.phase === 2 ? 14 : 0, turn = 2.5;
+      if (!a) { m.set(b.vel.length() > 1 ? 'Walk' : 'Idle', t); wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -20); }
+      else if (a.kind === 'close') { m.set('Walk', t); wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -11); if (d < 12 || t - a.t0 > 4) { b.act = null; b.next = t + 0.2; } }
       else if (a.kind === 'bite') {
-        const el = t - a.t0; m.set('Attack', t); turn = el < 0.45 ? 3 : 0;
-        if (!a.hit && el > 0.75) { a.hit = true; const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)), along = v.dot(fw); if (along > 0 && along < 15 && v.clone().addScaledVector(fw, -along).length() < 4.5) G.hurtPlayer(26, t, 'bite'); hurtPets(m.mouth(), 5, 18, t); }
+        const el = t - a.t0; m.set('Attack', t); turn = el < 0.45 ? 3 : 0; if (el < 0.7 && d > 9) wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -8);
+        if (!a.hit && el > 0.68) { a.hit = true; sfx('swing', m.mouth(), 3); sfx('growl', m.mouth(), 1.4, 'dragon'); const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)), along = v.dot(fw); if (along > 0 && along < 13 && v.clone().addScaledVector(fw, -along).length() < 4.5) G.hurtPlayer(26, t, 'bite'); hurtPets(m.mouth(), 5, 18, t); }
         if (el > 1.3) { m.set('Idle', t); b.act = null; b.next = t + 0.8; }
       } else if (a.kind === 'breath') {
         // rears up (0.7 s), then a stream of fire that sweeps after you slowly: outrun or roll through it
@@ -228,12 +230,12 @@ export function setupEncounters(G) {
         if (a.air) altWant = 15;
         const mouth = m.mouth();
         if (el < 0.7) breathDir.copy(player.pos.clone().add(new V3(0, 0.8, 0)).sub(mouth).normalize());
-        else if (el < 2.6) {
+        else if (el < 2.6) { if (!a.snd) { a.snd = true; sfx('breath', mouth); } fire.light(mouth.clone().addScaledVector(breathDir, 5), 260);
           const want = player.pos.clone().add(new V3(0, 0.8, 0)).sub(mouth).normalize();
           breathDir.lerp(want, 1 - Math.exp(-1.3 * dt)).normalize();
           // the stream widens as it travels; particles keep their speed (kind 4)
           const ramp = smooth(clamp01((el - 0.7) / 0.35)) * (1 - smooth(clamp01((el - 2.25) / 0.35))); // grows in and dies down, never pops
-          for (let k = 0; k < 12 * ramp; k++) { const s = rand(22, 28), sp = 0.09; fire.add(mouth.x, mouth.y, mouth.z, (breathDir.x + rand(-sp, sp)) * s, (breathDir.y + rand(-sp, sp)) * s, (breathDir.z + rand(-sp, sp)) * s, rand(0.85, 1.05), rand(0.7, 1.6), 4); }
+          for (let k = 0; k < 7 * ramp; k++) { const s = rand(22, 28), sp = 0.09; fire.add(mouth.x, mouth.y, mouth.z, (breathDir.x + rand(-sp, sp)) * s, (breathDir.y + rand(-sp, sp)) * s, (breathDir.z + rand(-sp, sp)) * s, rand(0.85, 1.05), rand(1.0, 2.0), 4); }
           // damage while you stand in the stream
           const v = player.pos.clone().add(new V3(0, 1, 0)).sub(mouth), along = v.dot(breathDir);
           if (along > 0 && along < 28 && v.clone().addScaledVector(breathDir, -along).length() < 1.2 + along * 0.12) G.hurtPlayer(16 * dt, t, 'breath', true);
@@ -251,20 +253,19 @@ export function setupEncounters(G) {
           a.n++;
           const from = m.mouth(), tgt = player.pos.clone().add(new V3(rand(-4, 4), 0, rand(-4, 4))), T = 1.3;
           const vel = tgt.clone().sub(from).divideScalar(T); vel.y += 0.5 * 18 * T;
-          const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffb347 }));
-          scene.add(mesh);
+          const mesh = coreMesh(0.6); scene.add(mesh); sfx('fireball', from);
           projs.push({ kind: 'fireball', pos: from, vel, g: 18, life: 4, dmg: 18, r: 1.2, mesh, aoe: 5, color: null, flame: 0.8 });
         }
         if (el > 2.8) { m.set('Idle', t); b.act = null; b.next = t + 0.8; }
       }
       // smooth flight: velocity follows the wanted point, altitude eases
-      if (wantPos) { const v = flat(wantPos).sub(flat(b.pos)); const sp = Math.min(v.length() * 1.2, b.phase === 2 ? 16 : 9); b.vel.lerp(v.normalize().multiplyScalar(sp), 1 - Math.exp(-2 * dt)); }
+      if (wantPos) { const v = flat(wantPos).sub(flat(b.pos)); const sp = Math.min(v.length() * 1.2, b.phase === 2 ? 16 : 6.5); b.vel.lerp(v.normalize().multiplyScalar(sp), 1 - Math.exp(-2 * dt)); }
       else b.vel.multiplyScalar(Math.exp(-3 * dt));
       b.pos.addScaledVector(b.vel, dt);
       if (flat(b.pos).distanceTo(flat(def.pos)) > def.r + 15) b.pos.lerp(def.pos.clone().setY(b.pos.y), dt);
       b.alt = follow(b.alt, altWant, 0.8, dt);
       b.yaw = angTo(b.yaw, face, turn, dt);
-      m.obj.position.set(b.pos.x, g0 + b.alt, b.pos.z); m.obj.rotation.y = b.yaw;
+      m.obj.position.set(b.pos.x, g0 + b.alt, b.pos.z); m.obj.rotation.y = b.yaw; m.alt = b.alt; m.fly = b.phase === 2; m.speed = b.vel.length(); m.look = eye();
       m.tick(t, g0);
     };
     b.lines = { wake: 'The Dragon. The last flame. When it rears up, get out of the way of its breath.', phase2: 'It takes to the sky! Keep moving, fire rains from above.', win: 'The Dragon is down! You did it, apprentice. You are not lost any more.' };
@@ -279,20 +280,20 @@ export function setupEncounters(G) {
     b.model.obj.visible = true;
     b.model.obj.position.copy(b.pos);
     $('bossName').textContent = b.def.name; $('bossTitle').textContent = b.def.title; bar.hidden = false;
-    G.banner(b.def.name); G.wizard(b.lines.wake);
+    G.banner(b.def.name, b.def.title); G.wizard(b.lines.wake); setTimeout(() => { sfx('growl', b.pos, 1, b.key); G.shake(0.5); }, 500);
   }
   function sleep(b) { b.state = 'dormant'; b.model.obj.visible = false; if (active === b) { active = null; bar.hidden = true; } }
   function hurtBoss(b, dmg, t) {
     if (b.state !== 'fight' && b.state !== 'intro') return;
-    b.hp = Math.max(0, b.hp - dmg);
+    b.hp = Math.max(0, b.hp - dmg); if (dmg > 3) { glow(b, Math.min(0.5, 0.12 + dmg * 0.006)); if (Math.random() < 0.4) sfx('pain', b.pos, 1, b.key); } else glow(b, 0.12);
     b.onHurt?.(t);
-    if (b.phase === 1 && b.hp <= b.maxHp / 2) { b.phase = 2; G.wizard(b.lines.phase2); G.shake(0.5); }
+    if (b.phase === 1 && b.hp <= b.maxHp / 2) { b.phase = 2; G.wizard(b.lines.phase2); G.shake(0.6); sfx('growl', b.pos, 0.9, b.key); b.roarT = t + 1.5; b.act = null; }
     if (b.hp <= 0) {
-      b.state = 'dead'; b.t0 = t; b.act = null; b.model.set('Death', t);
+      b.state = 'dead'; b.t0 = t; b.act = null; b.model.set('Death', t); sfx('die', b.pos, 1, b.key);
       if (!save.bosses.includes(b.key)) save.bosses.push(b.key);
       const pet = { centaur: 'vex', hydra: 'lumi' }[b.key]; if (pet) save.pets[pet] = true;
       G.store();
-      setTimeout(() => { G.banner(b.def.name + ' defeated'); G.wizard(b.lines.win); if (pet) summon(pets[pet], G.now()); }, 3500);
+      setTimeout(() => { G.banner(b.def.name + ' defeated'); G.wizard(b.lines.win); sfx('win'); if (pet) summon(pets[pet], G.now()); }, 3500);
       return;
     }
     // a flinch only when it is not in the middle of an attack (attacks are never cut off)
@@ -318,11 +319,17 @@ export function setupEncounters(G) {
       // leaving the area: the boss vanishes and heals
       if (dIn > b.def.r + 25) { sleep(b); G.toast(b.def.name + ' lost interest'); continue; }
       const toP = flat(player.pos).sub(flat(b.pos)), d = toP.length();
-      if (b.state === 'intro') { if (t - b.t0 > 2) b.state = 'fight'; b.act = null; b.run(t, dt, toP, d); continue; }
+      if (b.state === 'intro' || t < (b.roarT ?? 0)) { // a roar before the fight, and again when it gets angry
+        if (b.state === 'intro' && t - b.t0 > 2.6) { b.state = 'fight'; b.next = t + 0.4; } const m = b.model; b.act = null; b.speed = 0; if (b.vel) b.vel.set(0, 0, 0); m.set('Roar', t); m.speed = 0; m.look = eye(); b.yaw = angTo(b.yaw, m.necks ? b.ang + Math.PI : Math.atan2(toP.x, toP.z), 2, dt); if (m.necks) m.dive = b.state === 'intro' ? 1 - smooth((t - b.t0) / 1.6) : 0; const g = groundAt(b.pos.x, b.pos.z); m.obj.position.set(b.pos.x, b.alt === undefined ? (m.necks ? b.pos.y : g) : g + b.alt, b.pos.z); if (b.alt !== undefined) { m.alt = b.alt; m.fly = b.phase === 2; } m.obj.rotation.y = b.yaw; m.tick(t, g); continue;
+      }
       if (player.dead) { b.act = null; b.run(t, dt, toP, d); continue; }
-      if (b.hitUntil && t < b.hitUntil) { b.model.tick(t, groundAt(b.pos.x, b.pos.z)); continue; }
+      if (b.hitUntil && t < b.hitUntil) { b.model.speed = 0; b.model.tick(t, groundAt(b.pos.x, b.pos.z)); continue; }
       b.think(t, dt, toP, d);
       b.run(t, dt, toP, d);
+      { // solid body: you cannot stand inside a boss
+        const w = b.key === 'centaur' ? 4.4 : b.key === 'dragon' && b.alt < 3 ? 5.8 : 0, v = flat(player.pos).sub(flat(b.pos)), l = v.length();
+        if (l < w && l > 1e-3 && !player.dead) { player.pos.addScaledVector(v.divideScalar(l), (w - l) * (1 - Math.exp(-dt * 12))); player.pos.y = Math.max(player.pos.y, groundAt(player.pos.x, player.pos.z)); }
+      }
     }
     if (active) {
       $('bossFill').style.width = (active.hp / active.maxHp * 100) + '%';
@@ -348,10 +355,7 @@ export function setupEncounters(G) {
   }
 
   // ---------- splash + ripples (water) ----------
-  function splash(pos, size) {
-    for (let i = 0; i < 70 * size; i++) { const a = Math.random() * 7, u = Math.random(); fire.add(pos.x + Math.cos(a) * size, pos.y, pos.z + Math.sin(a) * size, Math.cos(a) * u * 5 * size, rand(4, 11) * size * 0.7, Math.sin(a) * u * 5 * size, rand(0.7, 1.3), rand(0.4, 0.9) * size, 3, new THREE.Color(0xcfeeff)); }
-    G.rippleAt(pos);
-  }
+  function splash(pos, size) { fire.splash(pos, size); sfx('splash', pos, size); G.rippleAt(pos, size); }
 
   // ====================== pets ======================
   const pets = {
@@ -364,8 +368,8 @@ export function setupEncounters(G) {
   }
   const shieldMax = 30;
   player.shield = 0;
-  const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 16), new THREE.MeshBasicMaterial({ color: 0x6dffa8, transparent: true, opacity: 0, depthWrite: false }));
-  scene.add(bubble);
+  const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 40, 28), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uA: { value: 0 }, uT: { value: 0 }, uN: { value: noiseTex } }, vertexShader: 'varying vec3 vN, vV, vP; void main() { vP = position; vN = normalMatrix * normal; vec4 m = modelViewMatrix * vec4(position, 1.); vV = -m.xyz; gl_Position = projectionMatrix * m; }', fragmentShader: 'uniform float uA, uT; uniform sampler2D uN; varying vec3 vN, vV, vP; void main() { float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.6), n = texture2D(uN, vP.xy * .35 + vec2(uT * .04, uT * .1)).r; gl_FragColor = vec4(vec3(.16, .95, .48) * (f * (.5 + n) + smoothstep(.62, .8, n) * .07) * uA, 1.); }' }));
+  bubble.renderOrder = 4; scene.add(bubble);
 
   function shoulder(p, t) {
     const f = G.fwdOf(player.yaw), r = new V3(-f.z, 0, f.x);
@@ -378,7 +382,7 @@ export function setupEncounters(G) {
     if (p.state === 'here' || p.state === 'coming') return;
     p.state = 'coming'; p.t0 = t; p.obj.visible = true; p.pos.copy(shoulder(p, t)).add(new V3(0, 3, 0));
     summonText(p.name + ' summoning');
-    swirl(p.pos, p.color, 60);
+    swirl(p.pos, p.color, 60); sfx('magic', p.pos);
   }
   function dismiss(p, t) { if (p.state !== 'here' && p.state !== 'coming') return; p.state = 'leaving'; p.t0 = t; play(p.obj, 'Walk', 0.3); }
   function swirl(pos, col, n) { for (let i = 0; i < n; i++) { const a = Math.random() * 7, r = rand(0.2, 1.2); fire.add(pos.x + Math.cos(a) * r, pos.y + rand(-0.5, 0.5), pos.z + Math.sin(a) * r, -Math.sin(a) * 3, rand(0.5, 2), Math.cos(a) * 3, rand(0.6, 1.1), rand(0.15, 0.35), 3, col); } }
@@ -391,10 +395,7 @@ export function setupEncounters(G) {
     const from = p.pos.clone(), tg = nearestTarget(from, big ? 45 : 28);
     if (!tg) return false;
     play(p.obj, "Attack", 0.15, true); p.lockT = t + 0.7; p.aim = tg.c.clone();
-    const r = big ? 0.75 : 0.18;
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), new THREE.MeshBasicMaterial({ color: p.color.clone().lerp(new THREE.Color(0xffffff), 0.35) }));
-    mesh.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.8, 14, 10), new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.35, depthWrite: false })));
-    scene.add(mesh);
+    const r = big ? 0.75 : 0.17, mesh = coreMesh(r, p.color.getHex()); scene.add(mesh); sfx(big ? 'boom' : 'bolt', from, 0.5);
     projs.push({ kind: big ? 'orb' : 'petbolt', friendly: true, pos: from, vel: tg.c.clone().sub(from).normalize().multiplyScalar(big ? 13 : 24), life: big ? 6 : 2.5, dmg: big ? 160 : (p.key === 'vex' ? 9 : 6), r, mesh, color: p.color, homing: tg, aoe: big ? 6 : 0 });
     return true;
   }
@@ -411,7 +412,7 @@ export function setupEncounters(G) {
   }
   function petHit(p, dmg, t) {
     if (p.state !== 'here') return;
-    p.hp -= dmg; p.flash = t;
+    p.hp -= dmg; flash(p.obj, 0.5); sfx('pain', p.pos, 1, p.key);
     if (p.hp <= 0) {
       p.hp = 0; p.state = 'dying'; p.t0 = t; play(p.obj, 'Death', 0.2, true);
       p.deadUntil = t + 300;
@@ -445,12 +446,11 @@ export function setupEncounters(G) {
       // face where you face, or the enemy it is shooting at
       const look = p.lockT > t && p.aim ? p.aim : player.pos.clone().addScaledVector(G.fwdOf(player.yaw), 10).setY(p.pos.y);
       p.obj.rotation.y = angTo(p.obj.rotation.y, Math.atan2(look.x - p.pos.x, look.z - p.pos.z), 5, dt);
-      p.obj.userData.tick?.(t);
     }
     // Lumi's shield bubble glows faintly while it holds
     bubble.position.copy(player.pos).add(new V3(0, 1, 0));
-    bubble.material.opacity = follow(bubble.material.opacity, player.shield > 0.5 ? 0.06 + 0.1 * (player.shield / shieldMax) : 0, 6, dt);
-    bubble.visible = bubble.material.opacity > 0.005;
+    const bu = bubble.material.uniforms; bu.uT.value = t; bu.uA.value = follow(bu.uA.value, player.shield > 0.5 ? 0.35 + 0.65 * (player.shield / shieldMax) : 0, 6, dt);
+    bubble.visible = bu.uA.value > 0.01;
   }
 
   // ---------- projectiles (boss + pet) ----------
@@ -474,35 +474,34 @@ export function setupEncounters(G) {
       } else {
         if (p.pos.distanceTo(G.chest()) < p.r + 0.5) { G.hurtPlayer(p.dmg, t, p.kind); hit = true; }
         for (const pet of Object.values(pets)) if (pet.state === 'here' && pet.pos.distanceTo(p.pos) < p.r + 0.5) { petHit(pet, p.dmg, t); hit = true; }
-        if (hit && p.aoe) { fire.burst(p.pos, 0.7, 90); if (player.pos.distanceTo(p.pos) < p.aoe) G.hurtPlayer(p.dmg, t, 'blast'); hurtPets(p.pos, p.aoe, p.dmg, t); G.shake(0.3); }
+        if (hit && p.aoe) { fire.burst(p.pos, 0.7, 70); fire.ring(p.pos.clone().setY(Math.max(p.pos.y, groundAt(p.pos.x, p.pos.z) + 0.2)), 5); sfx('boom', p.pos); if (player.pos.distanceTo(p.pos) < p.aoe) G.hurtPlayer(p.dmg, t, 'blast'); hurtPets(p.pos, p.aoe, p.dmg, t); G.shake(0.3); }
         else if (hit && p.kind === 'water') splash(p.pos, 0.4);
       }
-      if (hit) { scene.remove(p.mesh); projs.splice(i, 1); }
+      if (hit) { if (p.kind === 'spear') { fire.dust(p.pos, 1.5); sfx('thud', p.pos); dispose(p.mesh); } else scene.remove(p.mesh); projs.splice(i, 1); }
     }
   }
 
   // ---------- voice / keys ----------
-  const PET_WORDS = { vex: /\b(vex|vax|vecs|vix|vicks|vexx|wex|flex|vegas)\b/, lumi: /\b(lumi|lumy|loomy|lumie|lomi|loomie|looney|lume|lummy|lumen)\b/ };
-  function command(s, t) {
-    for (const [k, re] of Object.entries(PET_WORDS)) {
-      if (!re.test(s)) continue;
-      const p = pets[k];
-      if (/\b(ultimate|ultra|ulti)/.test(s)) ultimate(p, t);
-      else if (/\b(attack|attach|tack|go)\b/.test(s)) { if (p.state === 'here') { if (p.key === 'vex') { for (let i = 0; i < 3; i++) setTimeout(() => petShoot(p, G.now()), i * 220); } else petShoot(p, t); } else G.toast(p.name + ' is not here'); }
-      else if (/\b(fly|flight|away|leave|bye)\b/.test(s)) dismiss(p, t);
-      else if (/\b(come|calm|cum|here|summon)\b/.test(s)) summon(p, t);
-      return true;
+  // words = the set of things heard (see voice.js)
+  function command(w, t) {
+    for (const k of ['vex', 'lumi']) {
+      if (!w.has(k)) continue; const p = pets[k];
+      if (w.has('ultimate')) { ultimate(p, t); return k + ' ultimate'; }
+      if (w.has('attack')) { attack(p, t); return k + ' attack'; }
+      if (w.has('leave')) { dismiss(p, t); return k + ' leave'; }
+      if (w.has('come')) { summon(p, t); return k + ' come'; }
     }
-    return false;
+    return null;
   }
+  function attack(p, t) { if (p.state !== 'here') { G.toast(p.name + ' is not here'); return; } for (let i = 0; i < (p.key === 'vex' ? 3 : 1); i++) setTimeout(() => petShoot(p, G.now()), i * 220); }
   function key(code, t) {
     const toggle = p => (p.state === 'here' || p.state === 'coming' ? dismiss(p, t) : summon(p, t));
     if (code === 'Digit1') toggle(pets.vex);
     else if (code === 'Digit2') toggle(pets.lumi);
     else if (code === 'KeyQ') ultimate(pets.vex, t);
     else if (code === 'KeyE') ultimate(pets.lumi, t);
-    else if (code === 'KeyZ') command('attack vex', t);
-    else if (code === 'KeyX') command('attack lumi', t);
+    else if (code === 'KeyZ') attack(pets.vex, t);
+    else if (code === 'KeyX') attack(pets.lumi, t);
   }
 
   function hurtPets(pos, r, dmg, t) { for (const p of Object.values(pets)) if (p.state === "here" && p.pos.distanceTo(pos) < r) petHit(p, dmg, t); }
@@ -519,7 +518,7 @@ export function setupEncounters(G) {
       $('petUlt_' + p.key).style.width = (p.ult * 100) + '%';
       $('petUlt_' + p.key).classList.toggle('ready', p.ult >= 1);
       const s = Math.ceil(p.deadUntil - t);
-      $('petNote_' + p.key).textContent = dead ? `back in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : p.state === 'here' ? (p.ult >= 1 ? 'ultimate ready' : '') : 'say "come ' + p.name + '"';
+      $('petNote_' + p.key).textContent = dead ? `back in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : p.state === 'here' ? (p.ult >= 1 ? 'ultimate ready' : '') : 'say “come ' + p.name + '”';
     }
   }
 
@@ -529,6 +528,6 @@ export function setupEncounters(G) {
     absorb(dmg) { const a = Math.min(player.shield, dmg); player.shield -= a; return dmg - a; },
     petHit, pets, bosses,
     hurtPets, hurtPetsLine,
-    busy: () => !!active,
+    busy: () => !!active, active: () => active,
   };
 }
