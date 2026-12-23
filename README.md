@@ -28,14 +28,15 @@ Use Chrome or Edge (voice commands use the browser's speech recognition).
 
 While a hand is raised in view (casting), the body is ignored, so you never walk by accident.
 
-"Play with buttons" on the start screen skips the camera and shows on-screen buttons. Keys also work: W walk, Shift+W run, A/D turn,
-Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks, M map, P pause,
+"Play with buttons" on the start screen skips the camera and shows on-screen buttons. Keys also work: W walk, S walk back, Shift+W run, A/D turn,
+Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks (throws enemies back, 12 s wait), M map, P pause,
 1 / 2 call or send away Vex / Lumi, Z / X pet attack, Q / E pet ultimate.
 
 ## Code
 - `game/main.js`: game loop, player, camera, mobs, spells, HUD, old wizard, save, loading order
 - `game/world.js`: the island: ground, water, sky, clouds, grass, trees, rocks, arenas, map image
 - `game/tracking.js`: camera -> walk, turn, jump, roll (MediaPipe Pose) and hands (MediaPipe Hands)
+- `game/zones.js`: grey areas that show where a boss attack will hit
 - `game/voicelines.js`: which recording belongs to which wizard line
 - `game/voice.js`: the wizard's speech, voice picker, and listening for spoken commands
 - `game/sound.js`: all sounds and music, made on the spot with WebAudio (only the wizard has recordings)

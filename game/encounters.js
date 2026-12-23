@@ -8,6 +8,7 @@ import { makeCentaur, makeHydra, makeDragon, bossFx, clamp01, smooth, easeOut } 
 import { makeVex, makeLumi, play, creature, dispose, flash } from './models.js';
 import { coreMesh, noiseTex } from './fx.js';
 import { sfx } from './sound.js';
+import { makeZones } from './zones.js';
 import { BOSSES, groundAt, WATER } from './world.js';
 
 const V3 = THREE.Vector3;
@@ -21,7 +22,7 @@ export function setupEncounters(G) {
   const { scene, fire, player } = G;
   const save = G.save;
   save.pets = save.pets ?? {};
-  const projs = [];
+  const projs = [], zones = makeZones(scene); // zones: grey areas where the next hit will land
   bossFx.dust = (p, s) => fire.dust(p, s); bossFx.splash = (p, s) => splash(p, s); bossFx.sound = (n, p, k) => sfx(n, p.clone(), k, n === 'screech' ? undefined : undefined); bossFx.shake = k => G.shake(k);
   const eye = () => player.pos.clone().add(new V3(0, 1.3, 0)), glow = (b, k) => b.skins.forEach(o => flash(o, k));
 
@@ -60,6 +61,8 @@ export function setupEncounters(G) {
       else b.act = { kind: 'approach', t0: t };
       b.actFast = fast;
     };
+    // the strip a charge will cover: he can hurt until he has almost stopped, and he never leaves the arena
+    const dashWay = (a, d) => { const from = a.from ?? b.pos, dir = a.dir ?? flat(player.pos).sub(flat(b.pos)).normalize(), R = def.r - 5, q = flat(from).sub(flat(def.pos)), k = q.dot(dir), out = -k + Math.sqrt(Math.max(0, k * k - q.lengthSq() + R * R)); return { from, dir, len: Math.max(0, Math.min((a.len ?? Math.min(d + 10, 2 * def.r - 8)) - (b.phase === 2 ? 1 : 2), out)) }; };
     b.run = (t, dt, toP, d) => {
       const a = b.act, f = b.actFast ?? 1;
       let want = 0, face = Math.atan2(toP.x, toP.z), turn = 3;
@@ -68,13 +71,13 @@ export function setupEncounters(G) {
         want = b.phase === 2 ? 7 : 5; m.set(want > 6 ? 'Run' : 'Walk', t);
         if (d < 13 || t - a.t0 > 3) { b.act = null; b.next = t + 0.2; }
       } else if (a.kind === 'thrust') {
-        const wind = 0.75 * f, el = t - a.t0;
+        const wind = 0.75 * f, el = t - a.t0; if (!a.hit) zones.box('thrust', b.pos, new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), b.reach + (el < wind ? 0.5 : 0), 2.5, el / wind);
         if (el < wind) { m.set('Windup', t); turn = 4; }
         else if (el < wind + 0.55) { m.set('Attack', t); turn = 0; want = el < wind + 0.22 ? 9 : 0; if (!a.hit && el > wind + 0.18) { a.hit = true; sfx('swing', b.pos, 2.4); G.shake(0.15); const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)); const along = v.dot(fw), side = v.clone().addScaledVector(fw, -along).length(); if (along > 0 && along < b.reach && side < 2.5) G.hurtPlayer(22, t, 'spear'); hurtPets(b.pos.clone().addScaledVector(fw, 8), 4, 15, t); } }
         else if (el < wind + 1.2) { m.set('Idle', t); turn = 1.5; }
         else { b.act = null; b.next = t + 0.5 * f; }
       } else if (a.kind === 'dash') {
-        const wind = 0.95 * f, el = t - a.t0;
+        const wind = 0.95 * f, el = t - a.t0; if (!a.hit && (el < wind || !a.dir || b.speed > 8 || b.pos.distanceTo(a.from) < 4)) { const w = dashWay(a, d); zones.run('dash', w.from, w.dir, w.len, 5, el / wind); }
         if (el < wind) { m.set('Windup', t); turn = 5; if (Math.random() < dt * 5) fire.dust(b.pos.clone().add(new V3(rand(-2, 2), 0.2, rand(-2, 2))), 1.2); }
         else {
           if (!a.dir) { a.dir = flat(player.pos).sub(flat(b.pos)).normalize(); a.len = Math.min(d + 10, 2 * def.r - 8); a.from = b.pos.clone(); }
@@ -88,7 +91,7 @@ export function setupEncounters(G) {
           if (Math.random() < dt * 9) fire.dust(b.pos.clone().add(new V3(rand(-1.5, 1.5), 0.2, rand(-1.5, 1.5))), 1.6);
         }
       } else if (a.kind === 'throw') {
-        const wind = 0.7 * f, el = t - a.t0;
+        const wind = 0.7 * f, el = t - a.t0; if (!a.thrown) { const s = m.spearTip(); zones.stream('spear', s, player.pos.clone().add(new V3(0, 1, 0)).addScaledVector(G.fwdOf(player.yaw), player.speed * 0.5).sub(s).normalize(), 60, 1.7, 0, 1.2, el / (wind + 0.2)); }
         if (el < wind) { m.set('Windup', t); turn = 5; }
         else if (el < wind + 0.6) {
           m.set('Throw', t); turn = 0;
@@ -98,7 +101,7 @@ export function setupEncounters(G) {
             const vel = lead.sub(from).normalize().multiplyScalar(34);
             const sp = creature('spear', { cull: false }); sp.scale.setScalar(5.6); sfx('swing', from, 3);
             scene.add(sp);
-            projs.push({ kind: 'spear', pos: from, vel, life: 2.5, dmg: 20, r: 1.2, mesh: sp, align: true });
+            projs.push({ kind: 'spear', pos: from, vel, life: 2.5, dmg: 20, r: 1.2, mesh: sp, align: true, zone: { key: 'spear', from: from.clone(), dir: vel.clone().normalize() } });
           }
         } else if (el < wind + 1.6) { m.set('Idle', t); }
         else { st.spearOut = true; b.act = null; b.next = t + 0.6 * f; }
@@ -122,9 +125,9 @@ export function setupEncounters(G) {
     const def = BOSSES[1], st = { name: 'Idle', t0: 0 }, m = makeHydra(st); m.st = st;
     const S = 1.6; m.obj.scale.setScalar(S);
     const b = shell(def, m, { hp: 1400, key: 'hydra' });
-    const ring = def.r + 8;
-    b.reset = () => { b.ang = 0; b.dive = 0; b.act = null; b.headsLost = 0; m.revive(); m.set('Idle', 0); place(); };
-    const place = () => { b.pos = def.pos.clone().add(new V3(Math.sin(b.ang) * ring, -0.6, Math.cos(b.ang) * ring)); b.yaw = b.ang + Math.PI; };
+    const ring = () => def.r + 8 + (b.out ?? 0); // out: pushed back into the lake by Sparks
+    b.reset = () => { b.ang = 0; b.out = 0; b.dive = 0; b.act = null; b.headsLost = 0; m.revive(); m.set('Idle', 0); place(); };
+    const place = () => { b.pos = def.pos.clone().add(new V3(Math.sin(b.ang) * ring(), -0.6, Math.cos(b.ang) * ring())); b.yaw = b.ang + Math.PI; };
     b.reset();
     b.spheres = () => {
       if (m.dive > 0.4) return [];
@@ -161,20 +164,21 @@ export function setupEncounters(G) {
         // bolts leave the mouths at the top of the strike, a little apart
         a.heads.forEach((h, k) => {
           a.shot = a.shot ?? {};
+          if (!a.shot[h]) { const s = m.mouthPos(h); zones.stream('spit' + h, s, player.pos.clone().add(new V3(0, 1, 0)).addScaledVector(G.fwdOf(player.yaw), player.speed * 0.4).sub(s).normalize(), 60, 1.4, 0, 1.2, el / 0.8); }
           if (!a.shot[h] && el > 0.8 + k * 0.12) {
             a.shot[h] = true;
             const from = m.mouthPos(h), to = player.pos.clone().add(new V3(0, 1, 0)).addScaledVector(G.fwdOf(player.yaw), player.speed * 0.4);
             const mesh = coreMesh(0.42, 0x3f9fc0); scene.add(mesh); sfx('splash', from, 0.6);
-            projs.push({ kind: 'water', pos: from, vel: to.sub(from).normalize().multiplyScalar(19), life: 3, dmg: 11, r: 0.9, mesh, color: new THREE.Color(0x9fdcff) });
+            projs.push({ kind: 'water', pos: from, vel: to.sub(from).normalize().multiplyScalar(19), life: 3, dmg: 11, r: 0.9, mesh, color: new THREE.Color(0x9fdcff), zone: { key: 'spit' + h, from: from.clone(), dir: to.clone().normalize() } });
           }
         });
         if (el > 1.5) { m.set('Idle', t); b.act = null; b.next = t + 1.3 * f; }
       } else if (a.kind === 'slam') {
         const el = t - a.t0;
         if (!a.started) { a.started = true; m.attackHeads = alive; m.set('Attack', t); sfx('growl', b.pos, 1, 'hydra'); }
+        const front = b.pos.clone().addScaledVector(new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), 9 * S).setY(1.2); if (!a.hit) zones.circle('slam', front, 9, el / 0.85);
         if (!a.hit && el > 0.85) {
           a.hit = true; G.shake(0.5);
-          const front = b.pos.clone().addScaledVector(new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), 9 * S).setY(1.2);
           splash(front, 1.6);
           if (player.pos.distanceTo(front) < 9) G.hurtPlayer(24, t, 'slam');
           hurtPets(front, 9, 18, t);
@@ -183,6 +187,7 @@ export function setupEncounters(G) {
       } else if (a.kind === 'dive') {
         const el = t - a.t0;
         if (!a.to) { a.to = b.ang + (Math.random() < 0.5 ? 1 : -1) * rand(1.6, 2.6); a.from = b.ang; splash(b.pos.clone().setY(0.2), 1.3); }
+        if (!a.hit) zones.circle('wave', def.pos.clone().add(new V3(Math.sin(a.to) * ring(), 0, Math.cos(a.to) * ring())), 22, el / 3.7); // where she will burst out
         if (el < 1.3) m.dive = smooth(el / 1.3);
         else if (el < 3.3) { m.dive = 1; b.ang = a.from + (a.to - a.from) * smooth((el - 1.3) / 2); place(); if (Math.random() < dt * 10) G.rippleAt(b.pos.clone().setY(0.1)); }
         else if (el < 4.5) {
@@ -192,7 +197,7 @@ export function setupEncounters(G) {
           if (!a.hit && el > 3.7) { a.hit = true; const d = flat(player.pos).distanceTo(flat(b.pos)); if (d < 22) G.hurtPlayer(18, t, 'wave'); hurtPets(b.pos, 22, 12, t); G.shake(0.4); }
         } else { m.dive = 0; b.act = null; b.lastDive = t; b.next = t + 0.6; }
       }
-      b.yaw = angTo(b.yaw, b.ang + Math.PI, 3, dt);
+      b.yaw = angTo(b.yaw, b.ang + Math.PI, 3, dt); if (b.out) { b.out = b.out < 0.02 ? 0 : b.out - Math.min(b.out, 1.6 * dt); const y = b.yaw; place(); b.yaw = y; }
       m.obj.position.copy(b.pos); m.obj.rotation.y = b.yaw; m.look = eye();
       m.tick(t);
     };
@@ -221,7 +226,7 @@ export function setupEncounters(G) {
       if (!a) { m.set(b.vel.length() > 1 ? 'Walk' : 'Idle', t); wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -20); }
       else if (a.kind === 'close') { m.set('Walk', t); wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -11); if (d < 12 || t - a.t0 > 4) { b.act = null; b.next = t + 0.2; } }
       else if (a.kind === 'bite') {
-        const el = t - a.t0; m.set('Attack', t); turn = el < 0.45 ? 3 : 0; if (el < 0.7 && d > 9) wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -8);
+        const el = t - a.t0; m.set('Attack', t); turn = el < 0.45 ? 3 : 0; if (!a.hit) zones.box('bite', b.pos, new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), 13, 4.5, el / 0.68); if (el < 0.7 && d > 9) wantPos = player.pos.clone().addScaledVector(toP.clone().normalize(), -8);
         if (!a.hit && el > 0.68) { a.hit = true; sfx('swing', m.mouth(), 3); sfx('growl', m.mouth(), 1.4, 'dragon'); const fw = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), v = flat(player.pos).sub(flat(b.pos)), along = v.dot(fw); if (along > 0 && along < 13 && v.clone().addScaledVector(fw, -along).length() < 4.5) G.hurtPlayer(26, t, 'bite'); hurtPets(m.mouth(), 5, 18, t); }
         if (el > 1.3) { m.set('Idle', t); b.act = null; b.next = t + 0.8; }
       } else if (a.kind === 'breath') {
@@ -229,8 +234,8 @@ export function setupEncounters(G) {
         const el = t - a.t0; m.set('Breath', t); turn = el < 0.7 ? 3 : 0.6;
         if (a.air) altWant = 15;
         const mouth = m.mouth();
-        if (el < 0.7) breathDir.copy(player.pos.clone().add(new V3(0, 0.8, 0)).sub(mouth).normalize());
-        else if (el < 2.6) { if (!a.snd) { a.snd = true; sfx('breath', mouth); } fire.light(mouth.clone().addScaledVector(breathDir, 5), 260);
+        if (el < 0.7) breathDir.copy(player.pos.clone().add(new V3(0, 0.8, 0)).sub(mouth).normalize()); if (el < 2.6) zones.stream('breath', mouth, breathDir, 28, 1.2, 0.12, 1, el / 0.7);
+        if (el >= 0.7 && el < 2.6) { if (!a.snd) { a.snd = true; sfx('breath', mouth); } fire.light(mouth.clone().addScaledVector(breathDir, 5), 260);
           const want = player.pos.clone().add(new V3(0, 0.8, 0)).sub(mouth).normalize();
           breathDir.lerp(want, 1 - Math.exp(-1.3 * dt)).normalize();
           // the stream widens as it travels; particles keep their speed (kind 4)
@@ -248,13 +253,12 @@ export function setupEncounters(G) {
         if (t - a.t0 > 5) { b.act = null; b.next = t + 0.3; }
       } else if (a.kind === 'volley') {
         const el = t - a.t0; m.set('Breath', t); turn = 2;
-        a.n = a.n ?? 0;
+        a.n = a.n ?? 0; a.off = a.off ?? [0, 1, 2].map(() => new V3(rand(-4, 4), 0, rand(-4, 4))); if (a.n < 3) zones.circle('ball' + a.n, player.pos.clone().add(a.off[a.n]), 5, (el - a.n * 0.45) / 0.8);
         if (el > 0.8 + a.n * 0.45 && a.n < 3) {
-          a.n++;
-          const from = m.mouth(), tgt = player.pos.clone().add(new V3(rand(-4, 4), 0, rand(-4, 4))), T = 1.3;
+          const from = m.mouth(), tgt = player.pos.clone().add(a.off[a.n]), T = 1.3; a.n++;
           const vel = tgt.clone().sub(from).divideScalar(T); vel.y += 0.5 * 18 * T;
           const mesh = coreMesh(0.6); scene.add(mesh); sfx('fireball', from);
-          projs.push({ kind: 'fireball', pos: from, vel, g: 18, life: 4, dmg: 18, r: 1.2, mesh, aoe: 5, color: null, flame: 0.8 });
+          projs.push({ kind: 'fireball', pos: from, vel, g: 18, life: 4, dmg: 18, r: 1.2, mesh, aoe: 5, color: null, flame: 0.8, zone: { key: 'ball' + (a.n - 1), at: tgt.clone() } });
         }
         if (el > 2.8) { m.set('Idle', t); b.act = null; b.next = t + 0.8; }
       }
@@ -276,7 +280,7 @@ export function setupEncounters(G) {
   const bar = $('bossBar');
   let active = null;
   function wake(b, t) {
-    active = b; b.state = 'intro'; b.t0 = t; b.hp = b.maxHp; b.phase = 1; b.reset();
+    active = b; b.state = 'intro'; b.t0 = t; b.hp = b.maxHp; b.phase = 1; b.push = null; b.reset();
     b.model.obj.visible = true;
     b.model.obj.position.copy(b.pos);
     $('bossName').textContent = b.def.name; $('bossTitle').textContent = b.def.title; bar.hidden = false;
@@ -299,6 +303,16 @@ export function setupEncounters(G) {
     // a flinch only when it is not in the middle of an attack (attacks are never cut off)
     if (!b.act && t > b.hitCd) { b.hitCd = t + 1.5; b.model.set('Hit', t); b.hitUntil = t + 0.45; }
   }
+  // Sparks throws a boss back about `dist` metres (it stops a charge, other attacks go on)
+  function pushBoss(b, from, dist, t) {
+    if (b.state !== 'fight') return; const v = flat(b.pos).sub(flat(from)); if (v.lengthSq() < 1e-4) v.set(0, 0, 1);
+    b.push = v.normalize().multiplyScalar(dist * 4); if (b.act?.kind === 'dash') { b.act = null; b.speed = 0; b.next = t + 0.9; }
+  }
+  function stepPush(b, dt) {
+    const s = b.push; if (b.key === 'hydra') b.out = Math.min(8, (b.out ?? 0) + s.length() * dt);
+    else { const np = b.pos.clone().addScaledVector(s, dt), R = b.def.r - 5, q = flat(np).sub(flat(b.def.pos)), was = flat(b.pos).distanceTo(flat(b.def.pos)); if (q.length() > R && q.length() > was) np.copy(b.def.pos).add(q.setLength(Math.max(R, was))).setY(b.pos.y); b.pos.copy(np); if (Math.random() < dt * 20) fire.dust(b.pos.clone().setY(groundAt(b.pos.x, b.pos.z) + 0.2), 1.4); }
+    s.multiplyScalar(Math.exp(-4 * dt)); if (s.lengthSq() < 0.05) b.push = null;
+  }
   function stepBosses(dt, t) {
     for (const b of bosses) {
       const dIn = flat(player.pos).distanceTo(flat(b.def.pos));
@@ -318,12 +332,12 @@ export function setupEncounters(G) {
       if (b.state === 'done') continue;
       // leaving the area: the boss vanishes and heals
       if (dIn > b.def.r + 25) { sleep(b); G.toast(b.def.name + ' lost interest'); continue; }
-      const toP = flat(player.pos).sub(flat(b.pos)), d = toP.length();
+      if (b.push) stepPush(b, dt); const toP = flat(player.pos).sub(flat(b.pos)), d = toP.length();
       if (b.state === 'intro' || t < (b.roarT ?? 0)) { // a roar before the fight, and again when it gets angry
         if (b.state === 'intro' && t - b.t0 > 2.6) { b.state = 'fight'; b.next = t + 0.4; } const m = b.model; b.act = null; b.speed = 0; if (b.vel) b.vel.set(0, 0, 0); m.set('Roar', t); m.speed = 0; m.look = eye(); b.yaw = angTo(b.yaw, m.necks ? b.ang + Math.PI : Math.atan2(toP.x, toP.z), 2, dt); if (m.necks) m.dive = b.state === 'intro' ? 1 - smooth((t - b.t0) / 1.6) : 0; const g = groundAt(b.pos.x, b.pos.z); m.obj.position.set(b.pos.x, b.alt === undefined ? (m.necks ? b.pos.y : g) : g + b.alt, b.pos.z); if (b.alt !== undefined) { m.alt = b.alt; m.fly = b.phase === 2; } m.obj.rotation.y = b.yaw; m.tick(t, g); continue;
       }
       if (player.dead) { b.act = null; b.run(t, dt, toP, d); continue; }
-      if (b.hitUntil && t < b.hitUntil) { b.model.speed = 0; b.model.tick(t, groundAt(b.pos.x, b.pos.z)); continue; }
+      if (b.hitUntil && t < b.hitUntil) { b.model.speed = 0; if (b.push && b.key !== 'hydra') { const g = groundAt(b.pos.x, b.pos.z); b.model.obj.position.set(b.pos.x, g + (b.alt ?? 0), b.pos.z); } b.model.tick(t, groundAt(b.pos.x, b.pos.z)); continue; }
       b.think(t, dt, toP, d);
       b.run(t, dt, toP, d);
       { // solid body: you cannot stand inside a boss
@@ -339,7 +353,7 @@ export function setupEncounters(G) {
   // spells can hit bosses through these spheres
   function bossTargets() {
     const out = [];
-    for (const b of bosses) if (b.state === 'fight' || b.state === 'intro') for (const s of b.spheres()) out.push({ id: b, c: s.c, r: s.r, boss: true, hurt: (dmg, t) => hurtBoss(b, dmg, t) });
+    for (const b of bosses) if (b.state === 'fight' || b.state === 'intro') for (const s of b.spheres()) out.push({ id: b, c: s.c, r: s.r, boss: true, hurt: (dmg, t) => hurtBoss(b, dmg, t), push: (from, dist, t) => pushBoss(b, from, dist, t) });
     return out;
   }
   // after dying near a boss: back 100 m outside its area
@@ -456,7 +470,7 @@ export function setupEncounters(G) {
   // ---------- projectiles (boss + pet) ----------
   function stepProjs(dt, t) {
     for (let i = projs.length - 1; i >= 0; i--) {
-      const p = projs[i]; p.life -= dt;
+      const p = projs[i], z = p.zone; p.life -= dt; if (z) { if (z.at) zones.circle(z.key, z.at, p.aoe); else zones.stream(z.key, z.from, z.dir, 60, p.r + 0.5, 0, 1.2); }
       if (p.homing) { const want = p.homing.c.clone().sub(p.pos).normalize().multiplyScalar(p.vel.length()); p.vel.lerp(want, 1 - Math.exp(-(p.kind === 'orb' ? 3 : 5) * dt)); }
       if (p.g) p.vel.y -= p.g * dt;
       p.pos.addScaledVector(p.vel, dt);
@@ -523,10 +537,10 @@ export function setupEncounters(G) {
   }
 
   return {
-    step(dt, t) { stepBosses(dt, t); stepPets(dt, t); stepProjs(dt, t); hud(t); },
+    step(dt, t) { stepBosses(dt, t); stepPets(dt, t); stepProjs(dt, t); zones.tick(dt); hud(t); },
     targets: bossTargets, respawnPoint, command, key,
     absorb(dmg) { const a = Math.min(player.shield, dmg); player.shield -= a; return dmg - a; },
-    petHit, pets, bosses,
+    petHit, pets, bosses, zones,
     hurtPets, hurtPetsLine,
     busy: () => !!active, active: () => active,
   };

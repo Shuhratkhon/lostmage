@@ -33,6 +33,19 @@ const maskAt = (x, z, c) => maps.M[(Math.round(clamp(z + SIZE / 2, 0, N - 1)) * 
 export function districtAt(x, z) { if (z < -120 && Math.abs(x) < 260 + (z + 120) * -0.3) return 'Mountains'; if (x < -110) return 'Swamps'; if (x > 110) return 'Valleys'; return 'Meadow'; }
 // round stone platform in the lake, and the pier to it
 export function platformAt(x, z) { const b = BOSSES[1]; if (Math.hypot(x - b.pos.x, z - b.pos.z) < b.r) return 1.2; if (z > b.pos.z - 3 && z < b.pos.z + 3 && x > b.pos.x + b.r - 2 && x < LAKE.x + LAKE.r + 25) return 1.2; return null; }
+// how steep the ground is, 1 = 45 degrees
+export const steepAt = (x, z) => Math.hypot(heightAt(x + 1, z) - heightAt(x - 1, z), heightAt(x, z + 1) - heightAt(x, z - 1)) / 2;
+export const STEEP = 0.8; // about 39 degrees: too steep to walk up
+// Some hollows have steep ground all round. Find every place from which you can walk back to the start;
+// everywhere else the climbing rule is off, so nobody is ever trapped.
+let ways = null;
+export function findWays() {
+  const g = new Float32Array(N * N), free = new Uint8Array(N * N); ways = new Uint8Array(N * N);
+  for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) { const x = i - SIZE / 2, z = j - SIZE / 2; g[k] = groundAt(x, z); free[k] = Math.hypot(x, z) >= EDGE || g[k] < WATER - 0.75 ? 0 : steepAt(x, z) < STEEP || platformAt(x, z) !== null ? 2 : 1; }
+  const s = Math.round(SPAWN.z + SIZE / 2) * N + SIZE / 2, q = [s]; ways[s] = 1;
+  while (q.length) { const k = q.pop(); for (let b = -N; b <= N; b += N) for (let a = -1; a <= 1; a++) { const n = k + a + b; if (ways[n] || !free[n] || (free[k] === 1 && g[k] > g[n] + 0.02)) continue; ways[n] = 1; q.push(n); } }
+}
+export const canReturn = (x, z) => !ways || ways[Math.round(clamp(z + SIZE / 2, 0, N - 1)) * N + Math.round(clamp(x + SIZE / 2, 0, N - 1))] === 1;
 export function groundAt(x, z) { const p = platformAt(x, z), h = heightAt(x, z); return p === null ? h : Math.max(p, h); }
 
 // ---------- things you cannot walk through (tree trunks, big rocks, standing stones) ----------

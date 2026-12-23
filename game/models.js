@@ -58,7 +58,7 @@ export function castPose(obj, name, { speed = 1, from = 0, moving = false, loop 
 }
 export const castEnd = obj => { const u = obj.userData; if (u.overLoop) { u.over = false; u.overLoop = false; } };
 // match the step rate to how fast the creature really moves, so feet never slide
-export function pace(obj, speed) { const u = obj.userData, v = u.v?.[u.name]; if (v) { u.cur.timeScale = Math.min(1.8, Math.max(0.35, speed / v)); if (u.cur.up) u.cur.up.timeScale = u.cur.timeScale; } }
+export function pace(obj, speed) { const u = obj.userData, v = u.v?.[u.name]; if (v) { u.cur.timeScale = Math.sign(speed || 1) * Math.min(1.8, Math.max(0.35, Math.abs(speed) / v)); /* backwards: the walk plays in reverse */ if (u.cur.up) u.cur.up.timeScale = u.cur.timeScale; } }
 export function flash(obj, k) { for (const m of obj.userData.I.mats) m.userData.u.uHit.value = k; obj.userData.hit = k; }
 
 const _p = new V3();

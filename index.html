@@ -77,12 +77,12 @@
   <div id="bossBar" hidden><div id="bossName"></div><div id="bossTitle"></div><div class="track"><div id="bossFill"></div></div></div>
   <div id="summon"></div>
   <div id="pad" hidden>
-    <div class="grp move"><button data-key="KeyA" class="big" title="Turn left">⟲<small>A</small></button><button data-key="KeyW" class="big" title="Walk">▲<small>W</small></button><button data-key="KeyD" class="big" title="Turn right">⟳<small>D</small></button><button data-key="Space">Jump<small>Space</small></button><button id="runBtn">Run<small>Shift</small></button><button data-key="KeyC">Roll<small>C</small></button></div>
+    <div class="grp move"><button id="runBtn">Run<small>Shift</small></button><button data-key="KeyW" class="big" title="Walk">▲<small>W</small></button><button data-key="KeyC">Roll<small>C</small></button><button data-key="KeyA" class="big" title="Turn left">⟲<small>A</small></button><button data-key="KeyS" class="big" title="Walk back">▼<small>S</small></button><button data-key="KeyD" class="big" title="Turn right">⟳<small>D</small></button><button data-key="Space" style="grid-column: 1 / -1">Jump<small>Space</small></button></div>
     <div class="grp" id="petPad" hidden><button data-key="Digit1" id="pb_vex1">Vex<small>1</small></button><button data-key="KeyQ" id="pb_vexQ">Orb<small>Q</small></button><button data-key="Digit2" id="pb_lumi2">Lumi<small>2</small></button><button data-key="KeyE" id="pb_lumiE">Heal<small>E</small></button></div>
     <div class="grp act"><button data-key="KeyF" class="fire" id="cd_f">Fireball<small>F</small></button><button data-key="KeyG" class="fire" id="cd_g">Bomb<small>G</small></button><button data-key="KeyB" class="fire">Beam<small>hold B</small></button><button data-key="KeyV" class="fire" id="cd_v">Sparks<small>V</small></button><button data-key="KeyZ">Vex hit<small>Z</small></button><button data-key="KeyM">Map<small>M</small></button></div>
   </div>
   <div id="camBox" hidden><span id="sense" class="pill">Ready</span><canvas id="preview" width="384" height="216"></canvas></div>
-  <div id="keysHelp" class="glass" hidden><b>W</b> walk, <b>Shift</b> run, <b>A D</b> turn, <b>Space</b> jump, <b>C</b> roll<br><b>F</b> fireball, <b>G</b> bomb, <b>B</b> beam, <b>V</b> sparks, <b>M</b> map, <b>P</b> pause<br><b>1 2</b> call Vex or Lumi, <b>Z X</b> they attack, <b>Q E</b> their big powers</div>
+  <div id="keysHelp" class="glass" hidden><b>W</b> walk, <b>S</b> back, <b>Shift</b> run, <b>A D</b> turn, <b>Space</b> jump, <b>C</b> roll<br><b>F</b> fireball, <b>G</b> bomb, <b>B</b> beam, <b>V</b> sparks (throws enemies back), <b>M</b> map, <b>P</b> pause<br><b>1 2</b> call Vex or Lumi, <b>Z X</b> they attack, <b>Q E</b> their big powers</div>
 </div>
 
 <div id="wizard"><div id="wizFace"></div><div id="wizText" class="glass"></div></div>
