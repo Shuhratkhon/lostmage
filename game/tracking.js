@@ -4,7 +4,7 @@
 //
 // Body, measured against the calibration pose:
 //   walk / run : jog on your chair: both shoulders and both hands go up and down (faster = run)
-//   turn       : lean to a side, or turn your shoulders and hold them there
+//   turn       : tilt your shoulder line (lean to a side); a level line never turns you, wherever you sit
 //   jump       : lift up quickly          roll : duck your head, then come back up
 // Hands: see hand.js. Casting with one hand does not stop a walk that the other hand keeps going.
 import { SpellHand, BOMB } from './hand.js';
@@ -45,7 +45,7 @@ export class Tracker {
     this.video = video; this.ready = false; this.base = null; this.body = null; this.hands = new Map(); this.handId = 0; this.lm = null; this.bodyT = -9; this.q = { jump: false, roll: false, events: [] };
     this.out = { walk: 0, turn: 0, jump: false, roll: false, events: [], seen: false, info: { casting: false, swing: 0, turn: 0, state: '' } }; this.resetMotion();
   }
-  resetMotion() { this.f = { yaw: new Euro(3, 0.03), tilt: new Euro(3, 0.04), cx: new Euro(3.5, 1), cy: new Euro(4.5, 2), nx: new Euro(3.5, 1), ny: new Euro(4.5, 2) }; this.pump = { L: new Pump(), R: new Pump(), sL: new Pump(), sR: new Pump() }; this.slow = null; this.turnS = 0; this.heldT = 0; this.leanT = 0; this.stillT = 0; this.jumpArm = this.rollArm = true; this.bT = 0; this.calm = 0; this.prevCy = this.prevNy = undefined; }
+  resetMotion() { this.f = { yaw: new Euro(3, 0.03), tilt: new Euro(3, 0.04), cx: new Euro(3.5, 1), cy: new Euro(4.5, 2), nx: new Euro(3.5, 1), ny: new Euro(4.5, 2) }; this.pump = { L: new Pump(), R: new Pump(), sL: new Pump(), sR: new Pump() }; this.slow = null; this.turnS = 0; this.leanT = 0; this.stillT = 0; this.jumpArm = this.rollArm = true; this.bT = 0; this.calm = 0; this.prevCy = this.prevNy = undefined; }
 
   async start() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, min: 15 } }, audio: false }).catch(e => { if (e.name === 'OverconstrainedError') return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); throw e; }); this.video.srcObject = stream; await this.video.play();
@@ -88,7 +88,7 @@ export class Tracker {
   // one body reading -> walk / turn / jump / roll. (No camera needed: also used by the self-test.)
   feed(raw, now) {
     const o = this.out, F = this.f, dt = clamp(now - this.bT, 0.005, 0.2); this.bT = now; const b = this.body = { ...raw }; for (const k of ['yaw', 'tilt', 'cx', 'cy', 'nx', 'ny']) b[k] = F[k].at(raw[k], dt); const vy = this.prevCy === undefined ? 0 : (this.prevCy - b.cy) / dt / raw.sw, vn = this.prevNy === undefined ? 0 : (b.ny - this.prevNy) / dt / raw.sw; this.prevCy = b.cy; this.prevNy = b.ny; const B = this.base; if (!B) return;
-    const I = o.info, S = this.slow ??= { yaw: b.yaw, tilt: b.tilt, cx: b.cx, nx: b.nx }, ease = tau => 1 - Math.exp(-dt / tau), P = this.pump, tau = o.walk ? 0.26 : 0.09; for (const k in S) S[k] += (b[k] - S[k]) * ease(k === 'yaw' && o.walk ? 0.5 : tau);
+    const I = o.info, S = this.slow ??= { tilt: b.tilt }, ease = tau => 1 - Math.exp(-dt / tau), P = this.pump, tau = o.walk ? 0.26 : 0.09; for (const k in S) S[k] += (b[k] - S[k]) * ease(tau);
     const busy = {}; for (const h of this.hands.values()) if (now - h.lastT < 0.25 && (h.lit || h.beam)) busy[h.side2] = true; I.casting = !!(busy.L || busy.R);
 
     // ---- walk: both hands and both shoulders go up and down ----
@@ -98,12 +98,12 @@ export class Tracker {
       const dL = P.L.drift, dR = P.R.drift, apart = dL * dR < 0 && Math.min(Math.abs(dL), Math.abs(dR)) > 0.07 / sens.walk, again = now - last < 0.3 && P.L.dir && P.R.dir; // hands crossing = a jog for sure; hands together need one turn, so raising both arms is not a step
       if (both > 0.45 && sh > 0.05 && (apart || again) && now - (this.jumpT ?? -9) > 0.6 && (B.cy - b.cy) / B.sw < 0.12 && (b.ny - B.ny) / B.sw < 0.2) { o.walk = 1; this.stillT = 0; this.goT = now; }
     } else {
-      const top = Math.max(pL, pR); this.stillT = top < 0.38 ? this.stillT + dt : 0; if (this.stillT > 0.1 || now - Math.max(last, this.goT) > 0.7) { o.walk = 0; this.stillT = 0; this.stopT = now; for (const k of ['L', 'R']) P[k].clear(); } else { const p = busy.L ? pR : busy.R ? pL : pace; if (o.walk === 1 ? rate > 3.5 && p > 0.9 || p > 4 : rate < 3 && p < 3.2) o.walk = 3 - o.walk; }
+      const top = Math.max(pL, pR); this.stillT = top < 0.38 ? this.stillT + dt : 0; if (this.stillT > 0.1 || now - Math.max(last, this.goT) > 0.7) { o.walk = 0; this.stillT = 0; for (const k of ['L', 'R']) P[k].clear(); } else { const p = busy.L ? pR : busy.R ? pL : pace; if (o.walk === 1 ? rate > 3.5 && p > 0.9 || p > 4 : rate < 3 && p < 3.2) o.walk = 3 - o.walk; }
     }
 
-    // ---- turn: lean (head and shoulders to one side), or hold your shoulders turned ----
-    const dead = 0.32 * sens.dead * (o.walk || I.casting ? 1.25 : 1), lean = ((S.nx - B.nx) * 0.6 + (S.cx - B.cx) * 0.4) / B.sw / 0.4 + (S.tilt - B.tilt) / 26, tw = (S.yaw - B.yaw) / 26; this.heldT = !I.casting && Math.abs(tw) > dead && Math.sign(tw) === this.heldS ? this.heldT + dt : 0; this.heldS = Math.sign(tw); this.leanT = Math.abs(lean) > dead ? this.leanT + dt : 0;
-    const L = this.leanT > (o.walk ? 0 : 0.05) ? lean : 0, T = this.heldT > 0.25 && !o.walk && I.swing < 0.6 && now - (this.stopT ?? -9) > 0.5 ? tw : 0 /* swinging arms look like a twist, so while you walk only leaning turns you */, want = Math.abs(L) > Math.abs(T) ? L : T, mag = Math.max(0, Math.abs(want) - dead), tgt = Math.sign(want) * Math.min(1, mag * 1.6 * sens.turn) ** 0.85; this.turnS += (tgt - this.turnS) * ease(0.07); o.turn = Math.abs(this.turnS) < 0.04 ? 0 : this.turnS; I.turn = o.turn;
+    // ---- turn: only the tilt of the shoulder line, in degrees. Where you sit and how twisted you look do not count (the camera only guesses depth) ----
+    const dead = 4.5 * sens.dead * (o.walk || I.casting ? 1.25 : 1), want = S.tilt - clamp(B.tilt, -3, 3); this.leanT = Math.abs(want) > dead ? this.leanT + dt : 0;
+    const mag = this.leanT > (o.walk ? 0 : 0.05) ? Math.abs(want) - dead : 0, tgt = Math.sign(want) * Math.min(1, Math.max(0, mag) / 7.5 * sens.turn) ** 0.85; this.turnS += (tgt - this.turnS) * ease(0.07); o.turn = Math.abs(this.turnS) < 0.04 ? 0 : this.turnS; I.turn = o.turn;
 
     // ---- jump and roll: quick moves only, slow slouching does nothing ----
     const lift = (B.cy - b.cy) / B.sw; if (this.jumpArm && lift > (o.walk ? 0.19 : 0.16) / sens.jump && vy > 0.5) { o.jump = this.q.jump = true; this.jumpArm = false; this.jumpT = now; } if (lift < 0.08) this.jumpArm = true;

@@ -20,7 +20,7 @@ Use Chrome or Edge (voice commands use the browser's speech recognition).
 | Action | Body |
 |---|---|
 | Walk / run | swing both hands and both shoulders up and down, like jogging (faster = run) |
-| Turn | lean left / right, or hold your shoulders turned to one side |
+| Turn | lean left / right so your shoulder line tilts (a level line never turns) |
 | Jump | lift your body up quickly |
 | Roll | duck your head, then come back up |
 | Fire | raise a fist = fire grows; open the hand = fireball (held 0.9 s or longer = fire-bomb); raise a straight hand = beam; open both fists together or snap = sparks |
