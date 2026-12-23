@@ -19,7 +19,7 @@ Use Chrome or Edge (voice commands use the browser's speech recognition).
 ## Controls (sitting at the desk)
 | Action | Body |
 |---|---|
-| Walk / run | swing both hands and both shoulders up and down, like jogging (faster = run) |
+| Walk / run | swing both hands and both shoulders up and down, like jogging (faster = run); if your hands are out of view, bouncing your shoulders is enough |
 | Turn | lean left / right so your shoulder line tilts (a level line never turns) |
 | Jump | lift your body up quickly |
 | Roll | duck your head, then come back up |

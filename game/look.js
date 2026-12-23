@@ -23,14 +23,14 @@ export class Look {
   }
   size() {
     const r = this.r, W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio, this.mode === 'high' ? 1.5 : 1.25); r.setPixelRatio(dpr); r.setSize(W, H); const w = this.w = Math.max(320, Math.round(W * dpr * this.scale)), h = this.h = Math.max(180, Math.round(H * dpr * this.scale)); this.rt?.dispose(); this.mips?.forEach(m => m.dispose());
-    const o = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }; this.rt = new THREE.WebGLRenderTarget(w, h, { ...o, depthBuffer: true, samples: this.level < 1 ? 0 : this.mode === 'high' ? 4 : 2 }); this.mips = []; for (let i = 1; i <= 5; i++) this.mips.push(new THREE.WebGLRenderTarget(Math.max(4, w >> i), Math.max(4, h >> i), o)); this.camera.aspect = W / H; this.camera.updateProjectionMatrix();
+    const o = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }; this.rt = new THREE.WebGLRenderTarget(w, h, { ...o, depthBuffer: true, samples: this.mode === 'high' ? 4 : 2 }); this.mips = []; for (let i = 1; i <= 5; i++) this.mips.push(new THREE.WebGLRenderTarget(Math.max(4, w >> i), Math.max(4, h >> i), o)); this.camera.aspect = W / H; this.camera.updateProjectionMatrix();
   }
   // 0 low, 1 medium, 2 high
   setLevel(l) { this.level = l; quality.grass = [0.3, 0.65, 1][l]; quality.trees = [34, 46, 62][l]; quality.shadow = [24, 30, 38][l]; detail.near = [7, 11, 14][l]; detail.cloth = [9, 14, 22][l]; quality.dirty = true; }
   setMode(m) { this.mode = m; if (m !== 'auto') { const l = { low: 0, medium: 1, high: 2 }[m]; this.scale = [0.6, 0.8, 1][l]; this.setLevel(l); this.size(); } }
   watch(ms, eyes = 0) { // keep it fast: 60 frames a second if the laptop can. Sharpness goes first, then grass and trees
     if (this.mode !== 'auto' || document.hidden || ms > 300) return; const T = this.times; T.push(ms); if (T.length < 40) return; const m = T.reduce((a, b) => a + b, 0) / T.length; T.length = 0; const s = this.scale;
-    if (m > 18.5 || eyes > 38) { this.good = 0; this.top = Math.max(0.5, s - 0.02); if (this.level > 0 && s <= 0.6) this.setLevel(this.level - 1); this.scale = Math.max(0.5, s - (m > 30 ? 0.12 : 0.06)); } else if (m < 17.3 && eyes < 30 && s < 1) { this.good = (this.good ?? 0) + 1; if (this.good > 6) { this.good = 0; this.top = Math.min(1, this.top + 0.01); this.scale = Math.min(this.top, s + 0.05); } } if (Math.abs(this.scale - s) > 0.001) this.size();
+    if (m > 18.5 || eyes > 38 && s > 0.68) { this.good = 0; this.top = Math.max(0.55, s - 0.02); if (this.level > 0 && s <= 0.6 && m > 21) this.setLevel(this.level - 1); this.scale = Math.max(0.55, s - (m > 30 ? 0.12 : 0.06)); } else if (m < 17.3 && eyes < 30 && s < 1) { this.good = (this.good ?? 0) + 1; if (this.good > 6) { this.good = 0; this.top = Math.min(1, this.top + 0.01); this.scale = Math.min(this.top, s + 0.05); } } if (Math.abs(this.scale - s) > 0.001) this.size();
   }
   pass(mat, to, clear = true) { this.quad.material = mat; this.r.setRenderTarget(to); const a = this.r.autoClear; this.r.autoClear = clear; this.r.render(this.qs, this.cam); this.r.autoClear = a; }
   render(t) {
