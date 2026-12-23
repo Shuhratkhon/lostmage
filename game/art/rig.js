@@ -70,8 +70,8 @@ export class Biped {
       const T = new V3(...h).multiplyScalar(AL).applyQuaternion(cq).add(u.getWorldPosition(new V3()));
       reach(u, l, f, T, new V3(...el).applyQuaternion(cq), new V3(0, 0, -1));
       f.quaternion.copy(rotOf(p['w' + S])); const g = p['g' + S];
-      for (const [n, k] of [['FingA', 1], ['FingB', 1.15]]) if (b[n + S]) b[n + S].quaternion.setFromAxisAngle(this.info.curl[S], g * 1.45 * k);
-      if (b['Thumb' + S]) b['Thumb' + S].quaternion.setFromAxisAngle(this.info.thumb[S], g * 0.75);
+      for (const [n, k] of [['FingA', 1], ['FingB', 1.15]]) if (b[n + S]) b[n + S].quaternion.setFromAxisAngle(new V3(...this.info.curl[S]), g * 1.45 * k);
+      if (b['Thumb' + S]) b['Thumb' + S].quaternion.setFromAxisAngle(new V3(...this.info.thumb[S]).normalize(), g * 0.75);
       f.updateWorldMatrix(false, true);
     }
     for (const [S, x] of [['L', 1], ['R', -1]]) {

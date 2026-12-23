@@ -1,5 +1,6 @@
 // The wizard's voice (browser speech, no server) and listening for your spoken commands.
-import { duck, mumble } from './sound.js';
+import { duck, mumble, speech, speechReady } from './sound.js';
+import { VOICE } from './voicelines.js';
 const has = 'speechSynthesis' in window; let voices = [], chosen = null, endT = 0, token = 0, stopM = null;
 export const mouth = { v: 0, on: false }; // drives the wizard's jaw
 // best voices first: natural-sounding older British men, then any good English man
@@ -11,17 +12,21 @@ const voice = () => voices.find(v => v.name === chosen) ?? voices[0] ?? null;
 // must be called from a click once: some browsers keep speech locked until then
 export function unlock() { if (!has) return; load(); try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); speechSynthesis.resume(); } catch { } }
 export const speaking = () => mouth.on || performance.now() - endT < 600;
-export function hush() { token++; stopM?.(); stopM = null; if (has) speechSynthesis.cancel(); mouth.on = false; duck(false); }
+export function hush() { token++; stopM?.(); stopM = null; recorded = false; if (has) speechSynthesis.cancel(); mouth.on = false; duck(false); }
 // speaks sentence by sentence with small pauses, like an old man thinking
 export function say(text, done) {
   hush(); const me = token, parts = text.match(/[^.!?]+[.!?]*/g).map(s => s.trim()).filter(Boolean); mouth.on = true; duck(true); let i = 0; const fin = () => { if (me !== token) return; mouth.on = false; endT = performance.now(); duck(false); done(); };
+  // the recorded wizard first; browser speech is only a spare
+  const file = chosen ? null : VOICE[text]; if (file && speechReady()) { stopM = speech(new URL(`../assets/voice/${file}.ogg`, import.meta.url).href, v => { heardLevel = v; recorded = true; }, () => { recorded = false; fin(); }, () => { recorded = false; stopM = null; spoken(); }); return; }
+  spoken(); function spoken() {
   const babble = from => { stopM = mumble(parts.slice(from).join(' '), fin); }; if (!has || !voices.length) { setTimeout(() => me === token && babble(0), 30); return; }
-  const next = () => { if (me !== token) return; if (i >= parts.length) { fin(); return; } const s = parts[i++], u = new SpeechSynthesisUtterance(s), v = voice(), nat = /natural|online|google/i.test(v?.name ?? ''); if (v) { u.voice = v; u.lang = v.lang; } u.pitch = (nat ? 0.78 : 0.6) + (/[!]$/.test(s) ? 0.08 : /[?]$/.test(s) ? 0.12 : 0) + Math.random() * 0.05; u.rate = (nat ? 0.92 : 0.88) + (/!$/.test(s) ? 0.06 : 0); u.volume = 1;
+  const next = () => { if (me !== token) return; if (i >= parts.length) { fin(); return; } const s = parts[i++], u = new SpeechSynthesisUtterance(s), v = voice(), nat = /natural|online|google/i.test(v?.name ?? ''); if (v) { u.voice = v; u.lang = v.lang; } u.pitch = (nat ? 0.92 : 0.86) + (/[!]$/.test(s) ? 0.08 : /[?]$/.test(s) ? 0.12 : 0) + Math.random() * 0.05; u.rate = (nat ? 0.92 : 0.88) + (/!$/.test(s) ? 0.06 : 0); u.volume = 1;
     let began = false, over = false; const go = () => { if (over || me !== token) return; over = true; setTimeout(next, 170); }; u.onstart = () => { began = true; }; u.onboundary = () => { mouth.v = 1; }; u.onend = go; u.onerror = () => { if (!began && !over && me === token) { over = true; babble(i - 1); } else go(); };
     setTimeout(() => { if (!began && !over && me === token) { over = true; speechSynthesis.cancel(); babble(i - 1); } }, 2600); setTimeout(go, 4000 + s.length * 130); window.__utter = u; speechSynthesis.speak(u); speechSynthesis.resume(); };
   setTimeout(next, 80); // Chrome drops a line spoken right after cancel()
+  }
 }
-let mt = 0; export function mouthTick(dt) { mt += dt; const w = mouth.on ? 0.25 + 0.75 * Math.abs(Math.sin(mt * 9.5) * Math.sin(mt * 5.7 + 1)) : 0; mouth.v += (w - mouth.v) * (1 - Math.exp(-dt * 22)); return mouth.v; }
+let heardLevel = 0, recorded = false, mt = 0; export function mouthTick(dt) { mt += dt; const w = mouth.on && recorded ? heardLevel : mouth.on ? 0.25 + 0.75 * Math.abs(Math.sin(mt * 9.5) * Math.sin(mt * 5.7 + 1)) : 0; mouth.v += (w - mouth.v) * (1 - Math.exp(-dt * 22)); return mouth.v; }
 
 // ---------- listening ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition; export const canListen = !!SR; let rec = null, want = false, fails = 0; export const ears = { on: false, blocked: false };

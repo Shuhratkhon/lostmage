@@ -25,7 +25,7 @@ export class Cloth {
     });
     this.caps = {
       legs: ['L', 'R'].flatMap(S => [['UpperLeg' + S, 'LowerLeg' + S, 0.118, 0.088], ['LowerLeg' + S, 'Foot' + S, 0.088, 0.08]]),
-      back: [['Hips', 'Torso', 0.135, 0.15], ['Torso', 'Neck', 0.15, 0.1], ...['L', 'R'].flatMap(S => [['UpperLeg' + S, 'LowerLeg' + S, 0.12, 0.09], ['LowerLeg' + S, 'Foot' + S, 0.09, 0.08], ['UpperArm' + S, 'LowerArm' + S, 0.075, 0.06]])],
+      back: [['Hips', 'Torso', 0.17, 0.168], ['Torso', 'Neck', 0.165, 0.1], ...['L', 'R'].flatMap(S => [['UpperLeg' + S, 'LowerLeg' + S, 0.16, 0.13], ['LowerLeg' + S, 'Foot' + S, 0.09, 0.08], ['UpperArm' + S, 'LowerArm' + S, 0.075, 0.06]])],
     };
     this.scale = (P(this.list.indexOf(this.bones.UpperLegL)).y - P(this.list.indexOf(this.bones.FootL)).y) / 0.852;
     this.prev = new V3(); this.prevQ = new Q(); this.acc = 0; this.first = true;

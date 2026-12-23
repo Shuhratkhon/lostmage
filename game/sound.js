@@ -76,3 +76,18 @@ export function mumble(text, onEnd) {
   for (const w of text.toLowerCase().split(/\s+/)) { const vs = w.match(/[aeiouy]+/g) ?? ['a']; for (const x of vs) { const [a, b] = V[x[0]], len = 0.11 + R() * 0.05; growl(g, t, { f: 88 + R() * 16, len, rough: 9, v1: a, v2: b, bend: 0.92, breath: 0.12, v: 0.6 }); t += len * 0.9; } t += /[.,!?]$/.test(w) ? 0.28 : 0.05; } const id = setTimeout(onEnd, (t - C.currentTime) * 1000 + 100); return () => { clearTimeout(id); g.disconnect(); };
 }
 export const soundState = () => C?.state ?? 'off';
+
+// ---------- recorded speech ----------
+// plays one recorded line; onLevel gets its loudness (0..1) so the mouth can follow it
+const clips = new Map();
+const clip = url => { if (!clips.has(url)) clips.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer(); }).then(b => C.decodeAudioData(b))); return clips.get(url); };
+export const speechReady = () => C?.state === 'running';
+export function speech(url, onLevel, onEnd, onFail) {
+  let src = null, stopped = false, timer = 0; const stop = () => { stopped = true; clearInterval(timer); try { src?.stop(); } catch { } };
+  clip(url).then(buf => {
+    if (stopped) return; const g = C.createGain(), an = C.createAnalyser(), d = new Float32Array(512); an.fftSize = 512; g.gain.value = 0.45 + levels.sfx * 0.75; src = C.createBufferSource(); src.buffer = buf; src.connect(g); g.connect(an); g.connect(C.destination); const w = C.createGain(); w.gain.value = 0.16; g.connect(w); w.connect(wet);
+    timer = setInterval(() => { an.getFloatTimeDomainData(d); let e = 0; for (const x of d) e += x * x; onLevel(Math.min(1, Math.sqrt(e / d.length) * 6)); }, 33);
+    src.onended = () => { if (stopped) return; stop(); onEnd(); }; src.start(C.currentTime + 0.03);
+  }).catch(e => { clips.delete(url); if (!stopped) { stop(); console.warn('voice', e.message); onFail(); } });
+  return stop;
+}

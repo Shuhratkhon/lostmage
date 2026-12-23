@@ -56,7 +56,7 @@ function bracers(s, J, m, trim, k = 1) {
 function pauldrons(s, J, m, trim, k = 1, n = 3) {
   s.part(0.0072 * k, { k: 0.004 * k, cs: 0.003, paint: wear(0.5) });
   for (const [S, x] of SIDES) { const { sh, el } = J[S], U = 'UpperArm' + S; for (let i = 0; i < n; i++) { const c = v.add(v.mix(sh, el, i * 0.13), [0.016 * x * k, 0.012 * k, 0]), r = (0.093 - i * 0.008) * k, rot = [0, 0, x * -0.55]; s.ell(U, c, [r, r * 0.86, r * 1.05], m, { rot }); s.ell(U, v.add(c, [-0.006 * x * k, -0.012 * k, 0]), [r * 0.86, r * 0.74, r * 0.9], m, { rot, sub: 1 }); s.box(U, v.add(c, [-0.045 * x * k, -0.085 * k, 0]), [0.14 * k, 0.07 * k, 0.2 * k], 0.004, m, { rot: [0, 0, x * -0.5], sub: 1 }); }
-    s.ring(U, v.add(sh, [0.028 * x * k, 0.0 * k, 0]), 0.086 * k, 0.094 * k, 0.005 * k, 0.006 * k, trim, { rot: [0, 0, x * -0.5] }); s.ball(U, v.add(sh, [0.04 * x * k, 0.083 * k, 0]), 0.013 * k, trim); }
+    for (const z of [-0.055, 0, 0.055]) { const n = v.norm([0.62 * x, 0.52, z * 9]), r = 0.093 * k; s.ball(U, v.add(v.add(sh, [0.016 * x * k, 0.012 * k, 0]), [n[0] * r, n[1] * r * 0.9, n[2] * r * 1.04]), 0.0065 * k, trim); } }
 }
 // ring of cloth round a point of the body, with folds that open towards the hem
 const drape = (y0, y1, r0, r1, z0, n, amp, o = {}) => (a, b) => { const t = (o.a0 ?? 0) + a * ((o.a1 ?? TAU) - (o.a0 ?? 0)), w = b * b * 0.35 + b * 0.65, fo = amp * w * (Math.sin(t * n + 1.3) + 0.45 * Math.sin(t * n * 2.3 + b * 2)), R = mix(r0[0], r1[0], w) + fo, Z = mix(r0[1], r1[1], w) + fo; return [Math.sin(t) * R, mix(y0, y1, b) + (o.hem ? o.hem(t) * b * b : 0), z0 + Math.cos(t) * Z]; };
@@ -70,20 +70,21 @@ export function mageMale() {
   const s = skeleton(new Sculpt(), { ...ADULT, sh: [0.192, 1.45, -0.022] }), J = joints(s), navy = wool(0x263a63), under = wool(0x20222b), brown = leather(0x5a3820), dk = leather(0x34200f);
   const HC = [0, 1.695, 0.012];
   head(s, { at: HC, skin: 0xd9a685, eye: 0x4f7696, hair: 0x2b1b12, stubble: 0x4a372c, nose: 1.02 });
-  hairdo(s, { at: HC, c0: 0x1f130c, c1: 0x5a3a24, n: 420, w: 0.026, tip: 0.75, vol: 0.004, fall: 1.3, lift: 0.055, seg: 7, wave: 0.05, len: (d, r) => (0.1 + 0.03 * Math.max(0, -d[2]) + 0.06 * Math.max(0, d[1])) * (0.8 + r() * 0.4), comb: (d, r) => [d[0] * 0.9 + (r() - 0.5) * 0.4, 0.45 * Math.max(0, d[2]) - 0.35, -0.9], avoid: [[[0, 1.55, -0.03], 0.066]] });
+  hairdo(s, { at: HC, c0: 0x1f130c, c1: 0x5a3a24, n: 620, w: 0.022, tip: 0.6, vol: 0.007, hairline: 0.058, fall: 1.3, lift: 0.075, seg: 7, wave: 0.05, len: (d, r) => (0.085 + 0.03 * Math.max(0, -d[2]) + 0.06 * Math.max(0, d[1])) * (0.8 + r() * 0.4), comb: (d, r) => [d[0] * 0.9 + (r() - 0.5) * 0.4, 0.45 * Math.max(0, d[2]) - 0.35, -0.9], avoid: [[[0, 1.55, -0.03], 0.066]] });
   shirt(s, J, navy, { w: 1.1, d: 1.05, waist: 0.98 }); trousers(s, J, wool(0x33302f)); boots(s, J, leather(0x3b2415), { cuffM: leather(0x5f3d22) });
   for (const [S, x] of SIDES) s.part(0.0058, { paint: (p) => { p.r += 0.02; } }) && hand(s, S, x, mat(0xd09a79, 'skin', { r: 0.55, s: 9, b: 0.6, t: 0.4 }));
   // back of the collar and stand-up collar
   s.part(0.0052, { k: 0.012, paint: wear(0.4) }); s.ell('Torso', [0, 1.475, -0.06], [0.1, 0.055, 0.045], navy); s.ring('Torso', [0, 1.525, -0.02], 0.078, 0.076, 0.011, 0.04, navy, { rot: [0.22, 0, 0] }); s.ring('Torso', [0, 1.562, -0.014], 0.083, 0.081, 0.006, 0.005, gold, { rot: [0.22, 0, 0] });
-  // leather cuirass with stitched panels and straps
-  s.part(0.008, { k: 0.03, cs: 0.004, amp: 0.004, disp: (x, y) => -0.0022 * sstep(0.004, 0, Math.abs(Math.abs(x) - 0.062 - (y - 1.25) * 0.12)) - 0.002 * sstep(0.005, 0, Math.abs(y - 1.2 - x * x * 1.5)), paint: (p, x, y, z, nx, ny, nz) => { wear(0.7)(p, x, y, z); if (Math.abs(Math.abs(x) - 0.062 - (y - 1.25) * 0.12) < 0.012 && Math.floor(y * 90) % 2) tintTo(p.c, 0xb08a58, 0.5); } });
-  s.ell('Torso', [0, 1.325, -0.008], [0.182, 0.158, 0.124], brown); for (const x of [1, -1]) s.ell('Torso', [0.074 * x, 1.352, 0.064], [0.088, 0.062, 0.054], brown); s.ell('Spine', [0, 1.13, -0.002], [0.147, 0.13, 0.109], brown);
-  for (const x of [1, -1]) s.ell('Torso', [0.205 * x, 1.42, -0.02], [0.075, 0.1, 0.1], brown, { sub: 1, k: 0.02 }); s.ell('Torso', [0, 1.55, 0.02], [0.1, 0.085, 0.1], brown, { sub: 1, k: 0.02 });
-  s.part(0.0068, { k: 0.003, cs: 0.002, paint: wear(0.6) }); s.ring('Torso', [0, 1.29, -0.004], 0.192, 0.137, 0.005, 0.017, dk, { rot: [0.02, 0, 0.62] }); s.ring('Torso', [0.045, 1.33, 0.127], 0.018, 0.003, 0.004, 0.005, gold, { rot: [Math.PI / 2, 0, 0.62] });
+  // leather cuirass: one broad, flat breastplate that runs straight down to the belt
+  const hide = leather(0x55351f, { s: 10, b: 0.55 });
+  s.part(0.0078, { k: 0.05, cs: 0.004, amp: 0.004, disp: (x, y, z) => -0.0024 * sstep(0.004, 0, Math.abs(Math.abs(x) - 0.092 - (y - 1.2) * 0.08)) * (z > 0 ? 1 : 0) - 0.0024 * (sstep(0.004, 0, Math.abs(y - 1.215 - x * x * 0.8)) + sstep(0.004, 0, Math.abs(y - 1.125 - x * x * 0.8))) - 0.0016 * sstep(0.003, 0, Math.abs(x)) * (z > 0 ? 1 : 0), paint: wear(0.6) });
+  s.box('Torso', [0, 1.335, 0.002], [0.18, 0.13, 0.119], 0.085, hide); s.box('Spine', [0, 1.125, 0.003], [0.157, 0.135, 0.119], 0.085, hide, { k: 0.09 }); s.ell('Torso', [0, 1.375, 0.036], [0.155, 0.075, 0.083], hide, { k: 0.06 });
+  for (const x of [1, -1]) s.ell('Torso', [0.222 * x, 1.42, -0.02], [0.075, 0.105, 0.11], hide, { sub: 1, k: 0.02 }); s.ell('Torso', [0, 1.56, 0.02], [0.1, 0.085, 0.1], hide, { sub: 1, k: 0.02 });
+  s.part(0.0062, { k: 0.003, cs: 0.002, paint: wear(0.5) }); for (const x of [1, -1]) { s.box('Torso', [0.128 * x, 1.43, 0.084], [0.017, 0.05, 0.006], 0.004, dk, { rot: [-0.42, 0, x * 0.12] }); s.box('Torso', [0.13 * x, 1.405, 0.103], [0.013, 0.012, 0.005], 0.004, steel, { rot: [-0.3, 0, 0] }); }
   belt(s, 1.02, 0.152, 0.118, dk, { h: 0.028, pouches: [[1.15, 0.036, 0.04], [-1.0, 0.03, 0.036], [-1.65, 0.042, 0.05], [2.4, 0.034, 0.04]] });
   bracers(s, J, brown, steel); pauldrons(s, J, darkSteel, gold);
   cloth(s, 'coat', 11, 5, drape(1.03, 0.52, [0.152, 0.118], [0.215, 0.2], -0.006, 9, 0.011, { a0: 0.42, a1: TAU - 0.42 }), wool(0x2a4069, { b: 0.8 }), { su: 66, sv: 24, pin: () => 'Hips', paint: hemPaint(0xb58a3e, 0.945), out: 1, cols: 'legs' });
-  cloth(s, 'cape', 7, 7, capeShape(1.485, 0.165, 0.36, 1.12, -0.125, 0.016), wool(0x7d1722, { r: 0.85, b: 0.9 }), { su: 56, sv: 40, pin: () => 'Torso', paint: hemPaint(0xc29a4a, 0.955, 0.6), out: -1, cols: 'back' });
+  cloth(s, 'cape', 7, 7, capeShape(1.485, 0.165, 0.36, 1.12, -0.146, 0.016), wool(0x7d1722, { r: 0.85, b: 0.9 }), { su: 56, sv: 40, pin: () => 'Torso', paint: hemPaint(0xc29a4a, 0.955, 0.6), out: -1, cols: 'back' });
   // clasps and chain that hold the cape
   s.part(0.005, { k: 0.003, cs: 0.002 }); for (const x of [1, -1]) { s.ell('Torso', [0.118 * x, 1.47, 0.072], [0.022, 0.022, 0.009], gold); s.ball('Torso', [0.118 * x, 1.47, 0.08], 0.009, mat(0x8a1420, 'smooth', { r: 0.08, e: 0.12 })); } for (let i = 0; i <= 14; i++) { const t = i / 14, x = mix(-0.1, 0.1, t); s.ball('Torso', [x, 1.462 - 0.03 * (1 - (2 * t - 1) ** 2), 0.09 + 0.026 * (1 - (2 * t - 1) ** 2)], 0.0055, gold, { k: 0.001 }); }
   return s;

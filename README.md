@@ -36,8 +36,9 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks, M map, P pau
 - `game/main.js`: game loop, player, camera, mobs, spells, HUD, old wizard, save, loading order
 - `game/world.js`: the island: ground, water, sky, clouds, grass, trees, rocks, arenas, map image
 - `game/tracking.js`: camera -> walk, turn, jump, roll (MediaPipe Pose) and hands (MediaPipe Hands)
+- `game/voicelines.js`: which recording belongs to which wizard line
 - `game/voice.js`: the wizard's speech, voice picker, and listening for spoken commands
-- `game/sound.js`: all sounds and music, made on the spot with WebAudio (no files)
+- `game/sound.js`: all sounds and music, made on the spot with WebAudio (only the wizard has recordings)
 - `game/fx.js`: fire, smoke, sparks, dust, water spray, beam, shock rings, fire light
 - `game/look.js`: glow, film colours, and automatic quality (keeps it smooth on slow laptops)
 - `game/models.js`: characters: load, play a move, cast while walking, cloth, detail levels
@@ -60,4 +61,5 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks, M map, P pau
   Lumi (from the Hydra) builds a shield on you, ultimate = full heal. Pets die and come back after 5 min.
 - Graphics: Automatic, Low, Medium or High in the settings.
 - Credits: everything in the world is original and made by code. Libraries: three.js, MediaPipe.
+  The wizard's voice was recorded with Kokoro-82M (Apache 2.0) into `assets/voice`.
 - Next: more spell types, more languages

@@ -8,7 +8,7 @@ let nid = 0;
 export const progress = { done: 0, total: 0, on: null };
 function pump() { for (const w of pool) if (!w.busy && queue.length) { const j = queue.shift(); w.busy = true; w.postMessage(j); } }
 // finished work is kept in the browser, so the second visit loads almost at once
-const VERSION = 'art-2' + new URL(import.meta.url).search, noCache = /nocache/.test(location.search);
+const VERSION = 'art-4' + new URL(import.meta.url).search, noCache = /nocache/.test(location.search);
 const db = noCache ? Promise.resolve(null) : new Promise(ok => { try { const q = indexedDB.open('lostmage-art', 1); q.onupgradeneeded = () => q.result.createObjectStore('a'); q.onsuccess = () => { const d = q.result; try { const st = d.transaction('a', 'readwrite').objectStore('a'), v = st.get('version'); v.onsuccess = () => { if (v.result !== VERSION) { st.clear(); st.put(VERSION, 'version'); } }; } catch { } ok(d); }; q.onerror = q.onblocked = () => ok(null); setTimeout(() => ok(null), 2500); } catch { ok(null); } });
 const ask = (d, f, mode) => new Promise(ok => { try { const q = f(d.transaction('a', mode).objectStore('a')); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); } catch { ok(null); } });
 const bump = () => { progress.done++; progress.on?.(progress.done / progress.total); };
