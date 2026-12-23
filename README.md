@@ -62,7 +62,7 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks (throws enemi
 - Pets: Vex (from the Centaur) shoots small purple bolts, ultimate = big homing orb.
   Lumi (from the Hydra) builds a shield on you, ultimate = full heal. Pets die and come back after 5 min.
 - Graphics: Automatic, Low, Medium or High in the settings.
-- Credits: the world, monsters and clothes are original and made by code. The male mage's head and hands were made in
+- Credits: the world, monsters and clothes are original and made by code. All human, elf and dwarf heads and hands were made in
   Blender with MPFB and the CC0 MakeHuman system assets (free to use). Libraries: three.js, MediaPipe.
   The wizard's voice was recorded with Kokoro-82M (Apache 2.0) into `assets/voice`.
 - Next: more spell types, more languages
