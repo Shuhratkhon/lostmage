@@ -19,11 +19,11 @@ Use Chrome or Edge (voice commands use the browser's speech recognition).
 ## Controls (sitting at the desk)
 | Action | Body |
 |---|---|
-| Walk / run | rock your shoulders back and forth in a rhythm (3 swings to start, faster = run) |
-| Turn | hold your shoulders turned to one side, or lean left / right |
-| Jump | lift your body up |
-| Roll | lower your head, then come back up |
-| Fire | fist held 0.3 s lights it; hold still, then punch = fireball; open hand fling = fire-bomb; 5 straight fingers = beam; snap = sparks |
+| Walk / run | swing both hands and both shoulders up and down, like jogging (faster = run) |
+| Turn | lean left / right, or hold your shoulders turned to one side |
+| Jump | lift your body up quickly |
+| Roll | duck your head, then come back up |
+| Fire | raise a fist = fire grows; open the hand = fireball (held 0.9 s or longer = fire-bomb); raise a straight hand = beam; open both fists together or snap = sparks |
 | Voice | "map", "pause", "resume"; pets: "come Vex", "fly Vex" (sends it away safe), "attack Vex", "ultimate Vex" (same for Lumi) |
 
 While a hand is raised in view (casting), the body is ignored, so you never walk by accident.
@@ -35,7 +35,7 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks (throws enemi
 ## Code
 - `game/main.js`: game loop, player, camera, mobs, spells, HUD, old wizard, save, loading order
 - `game/world.js`: the island: ground, water, sky, clouds, grass, trees, rocks, arenas, map image
-- `game/tracking.js`: camera -> walk, turn, jump, roll (MediaPipe Pose) and hands (MediaPipe Hands)
+- `game/tracking.js`: camera -> walk, turn, jump, roll (MediaPipe Pose); `game/hand.js`: hand shapes -> spells (MediaPipe Hands)
 - `game/zones.js`: grey areas that show where a boss attack will hit
 - `game/voicelines.js`: which recording belongs to which wizard line
 - `game/voice.js`: the wizard's speech, voice picker, and listening for spoken commands
@@ -51,7 +51,8 @@ Space jump, C roll, F fireball, G fire-bomb, hold B beam, V sparks (throws enemi
   shapes on bones -> skin mesh with hair, cloth and paint -> moves. It runs in background workers,
   and the result is kept in the browser (IndexedDB), so the second visit starts in seconds.
   After changing anything in here, raise `VERSION` in `surface.js`.
-- `src/gestures.js`: hand pose reader (fist, punch, fling, beam, snap)
+- `src/gestures.js`: hand pose reader (fist, punch, fling, beam, snap) of the first prototype
+- `game/eye.js`: background worker that finds the body or the hands in the camera picture
 
 ## Done / next
 - Done: world with 3 districts, start screen, calibration, spell choice by voice, body controls,

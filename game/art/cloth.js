@@ -43,6 +43,8 @@ export class Cloth {
     const s = root.getWorldScale(_d).x, wp = root.getWorldPosition(new V3()), wq = root.getWorldQuaternion(new Q()), iq = wq.clone().invert();
     const move = wp.clone().sub(this.prev).applyQuaternion(iq).divideScalar(s), turn = iq.clone().multiply(this.prevQ);
     if (this.first || move.length() > 1.5) { move.set(0, 0, 0); turn.identity(); }
+    // a quick start or stop takes most of the cloth along at once, or a cape would shoot up flat
+    const vel = move.clone().divideScalar(dt), dv = this.first || !this.vel ? new V3() : vel.clone().sub(this.vel.applyQuaternion(turn)); this.vel = vel; dv.multiplyScalar(0.72 / 60);
     this.prev.copy(wp); this.prevQ.copy(wq);
     const inv = root.matrixWorld.clone().invert(), loc = (b, o) => b.getWorldPosition(o).applyMatrix4(inv), k = this.scale, H = 1 / 60, w = wind.clone().applyQuaternion(iq);
     { const a = loc(this.bones.Hips, new V3()), b = loc(this.bones.Neck, new V3()).sub(a); this.upright = b.y > b.length() * 0.75; } // not while rolling or lying down
@@ -53,7 +55,7 @@ export class Cloth {
       const pin = sh.pins.map(p => p.off.clone().applyQuaternion(iq.clone().multiply(p.bone.getWorldQuaternion(new Q()))).add(loc(p.bone, new V3())));
       if (this.first) for (let i = 0; i < n; i++) { const top = pin[i % c.nu]; x[i].copy(sh.rest[i]).sub(sh.rest[i % c.nu]).add(top); o[i].copy(x[i]); }
       // world movement: free points stay behind (90%), so they lag and swing
-      for (let i = c.nu; i < n; i++) { for (const a of [x[i], o[i]]) { a.applyQuaternion(turn).sub(move); } }
+      for (let i = c.nu; i < n; i++) { for (const a of [x[i], o[i]]) { a.applyQuaternion(turn).sub(move); } o[i].sub(dv); }
       for (let q = 0; q < steps; q++) {
         const g = -9.8 * H * H * 0.9;
         for (let i = 0; i < c.nu; i++) { x[i].copy(pin[i]); o[i].copy(pin[i]); }

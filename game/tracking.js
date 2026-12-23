@@ -1,90 +1,130 @@
-// Webcam -> game controls. MediaPipe Pose (body) and Hands (spells) on the same video.
+// Webcam -> game controls. MediaPipe Pose (body) and Hands (spells) on the same video, each in its own
+// background worker (eye.js), so the camera never slows the game and the game never slows the camera.
 // The video never leaves the device.
 //
 // Body, measured against the calibration pose:
-//   walk / run : rock your shoulders left-right in a steady rhythm (faster = run)
-//   turn       : lean to a side, or turn your shoulders and HOLD them there
-//   casting    : while a hand is raised the body is ignored, so throwing never moves you
+//   walk / run : jog on your chair: both shoulders and both hands go up and down (faster = run)
+//   turn       : lean to a side, or turn your shoulders and hold them there
 //   jump       : lift up quickly          roll : duck your head, then come back up
-// Hands: fist, punch, fling, beam and snap (src/gestures.js).
-import { Hand } from '../src/gestures.js';
+// Hands: see hand.js. Casting with one hand does not stop a walk that the other hand keeps going.
+import { SpellHand, BOMB } from './hand.js';
 
-const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14', MODELS = 'https://storage.googleapis.com/mediapipe-models/';
-const POSE = MODELS + 'pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', HANDS = MODELS + 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 export const sens = { walk: 1, turn: 1, jump: 1, roll: 1, dead: 1 }; // settings sliders (1 = normal)
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 // One-Euro filter: steady when you hold still, quick when you move
 class Euro { constructor(cut = 1.5, beta = 0.02) { this.c = cut; this.b = beta; this.x = null; this.d = 0; } a(f, dt) { const r = 6.2832 * f * dt; return r / (r + 1); } at(v, dt) { if (this.x === null) { this.x = v; return v; } const dv = (v - this.x) / dt; this.d += (dv - this.d) * this.a(1, dt); this.x += (v - this.x) * this.a(this.c + this.b * Math.abs(this.d), dt); return this.x; } }
 
+// Follows one point going up and down: how fast it goes, and each time it turns round after a real move
+class Pump {
+  constructor() { this.clear(); }
+  clear() { this.x = null; this.pace = 0; this.dir = 0; this.turns = []; this.hist = []; }
+  at(v, t, dt, step) {
+    if (v === null) { if (t - (this.seenT ?? -9) > 0.5) this.clear(); else this.pace *= Math.exp(-dt / 0.3); return; } this.seenT = t; if (this.x !== null) v = this.x + (v - this.x) * (1 - Math.exp(-dt / 0.045)); // a blurred hand may vanish for a moment
+    if (this.x === null) { this.x = this.ext = this.low = this.high = v; this.extT = t; return; } this.pace += (Math.abs(v - this.x) / dt - this.pace) * (1 - Math.exp(-dt / 0.12)); this.x = v; this.hist.push([t, v]); while (t - this.hist[0][0] > 0.24) this.hist.shift(); while (this.turns.length && t - this.turns[0] > 1.6) this.turns.shift();
+    if (!this.dir) { this.low = Math.min(this.low, v); this.high = Math.max(this.high, v); if (v - this.low > step) { this.dir = 1; this.ext = v; } else if (this.high - v > step) { this.dir = -1; this.ext = v; } else if (this.hist.length > 5) { this.low += (v - this.low) * dt; this.high += (v - this.high) * dt; } if (this.dir) this.extT = t; return; }
+    if ((v - this.ext) * this.dir > 0) { this.ext = v; this.extT = t; } else if ((this.ext - v) * this.dir > step) { this.turns.push(t); this.dir = -this.dir; this.ext = v; this.extT = t; } else if (t - this.extT > 1) { this.dir = 0; this.low = this.high = v; }
+  }
+  // turns per second, from the last few turns
+  rate(t) { const T = this.turns.filter(q => t - q < 1.4); return T.length < 2 ? 0 : (T.length - 1) / Math.max(T.at(-1) - T[0], t - T.at(-1)); }
+  get drift() { return this.hist.length ? this.x - this.hist[0][1] : 0; }
+}
+
+// one background worker. It always gets the newest picture; old ones are skipped, never queued
+class Eye {
+  static open(kind, onResult) {
+    return new Promise((ok, no) => { const w = new Worker(new URL('./eye.js', import.meta.url)), e = new Eye(); Object.assign(e, { w, kind, busy: false, ms: 0, n: 0, sent: 0 }); const late = setTimeout(() => no(new Error('The camera reader did not load. Check your internet.')), 60000);
+      w.onerror = ev => { clearTimeout(late); no(new Error(ev.message || 'camera reader')); };
+      w.onmessage = ({ data: m }) => { if (m.ready) { clearTimeout(late); ok(e); } else if (m.fail) { clearTimeout(late); no(new Error(m.fail)); } else if (m.warn) { if (!e.warned) console.warn(kind, m.warn); e.warned = true; } else { e.busy = false; e.n++; e.ms += (m.ms - e.ms) * 0.1; e.lag = performance.now() / 1000 - m.t; if (m.r) onResult(m.r, m.t); e.done?.(); if (e.next) { const [s, t, z] = e.next; e.next = null; e.look(s, t, z); } } }; w.postMessage({ kind }); });
+  }
+  async look(src, t, size) { if (this.busy) { this.next = [src, t, size]; return false; } this.busy = true; try { const f = await createImageBitmap(src, size ? { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'low' } : undefined); this.w.postMessage({ f, t }, [f]); this.sent++; } catch { this.busy = false; } return true; }
+}
+
 export class Tracker {
   constructor(video) {
-    this.video = video; this.ready = false; this.base = null; this.body = null; this.hands = new Map(); this.handId = 0; this.lastVT = -1; this.frame = 0; this.lm = null;
+    this.video = video; this.ready = false; this.base = null; this.body = null; this.hands = new Map(); this.handId = 0; this.lm = null; this.bodyT = -9; this.q = { jump: false, roll: false, events: [] };
     this.out = { walk: 0, turn: 0, jump: false, roll: false, events: [], seen: false, info: { casting: false, swing: 0, turn: 0, state: '' } }; this.resetMotion();
   }
-  resetMotion() { this.f = { yaw: new Euro(2.2, 0.02), tilt: new Euro(2.2, 0.03), cx: new Euro(1.8, 0.6), cy: new Euro(2.6, 1.2), neck: new Euro(2.6, 1.2) }; this.slow = null; this.flips = []; this.sign = 0; this.turnS = 0; this.heldT = 0; this.handUpT = -9; this.punchT = -9; this.jumpArm = this.rollArm = true; this.bT = 0; this.calm = 0; }
+  resetMotion() { this.f = { yaw: new Euro(3, 0.03), tilt: new Euro(3, 0.04), cx: new Euro(3.5, 1), cy: new Euro(4.5, 2), nx: new Euro(3.5, 1), ny: new Euro(4.5, 2) }; this.pump = { L: new Pump(), R: new Pump(), sL: new Pump(), sR: new Pump() }; this.slow = null; this.turnS = 0; this.heldT = 0; this.leanT = 0; this.stillT = 0; this.jumpArm = this.rollArm = true; this.bT = 0; this.calm = 0; this.prevCy = this.prevNy = undefined; }
 
   async start() {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } }, audio: false }); this.video.srcObject = stream; await this.video.play();
-    const { FilesetResolver, PoseLandmarker, HandLandmarker } = await import(CDN + '/vision_bundle.mjs'), files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
-    const make = async (Cls, path, extra) => { const o = { baseOptions: { modelAssetPath: path, delegate: 'GPU' }, runningMode: 'VIDEO', ...extra }; try { return await Cls.createFromOptions(files, o); } catch { o.baseOptions.delegate = 'CPU'; return Cls.createFromOptions(files, o); } };
-    [this.poser, this.handr] = await Promise.all([make(PoseLandmarker, POSE, { numPoses: 1, minPoseDetectionConfidence: 0.55, minPosePresenceConfidence: 0.55, minTrackingConfidence: 0.6 }), make(HandLandmarker, HANDS, { numHands: 2, minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.55 })]); this.ready = true;
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, min: 15 } }, audio: false }).catch(e => { if (e.name === 'OverconstrainedError') return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); throw e; }); this.video.srcObject = stream; await this.video.play();
+    [this.eyeB, this.eyeH] = await Promise.all([Eye.open('body', (r, t) => this.readBody(r.landmarks, t)), Eye.open('hands', (r, t) => this.base && this.readHands(r, t))]); this.ready = true;
+    if (this.video.requestVideoFrameCallback) { const on = () => { this.picture(performance.now() / 1000); this.video.requestVideoFrameCallback(on); }; this.video.requestVideoFrameCallback(on); this.live = true; } else this.lastVT = -1;
   }
+  // a new camera picture: give it to whoever is free. Whichever you are using now goes first, the other one looks a little less often
+  picture(t) {
+    const up = [...this.hands.values()].some(h => t - h.lastT < 0.3 && h.raised && h.speed < 5 * h.size), jog = this.out.walk || this.out.info.swing > 0.5;
+    if (!(up && !jog) || t - (this.tB ?? 0) > 0.075) { this.tB = t; this.eyeB.look(this.video, t, [320, 240]); } if (!(jog && !up) || t - (this.tH ?? 0) > 0.055) { this.tH = t; this.eyeH.look(this.video, t); }
+  }
+  // how long the slower of the two readers takes, in milliseconds (the game draws less when this gets high)
+  get wait() { return this.ready && this.eyeH.n > 60 ? Math.max(this.eyeH.ms, this.eyeB.ms) : 0; }
+  // for tests: read this picture with both and wait for the answers
+  async once(t) { await Promise.all([[this.eyeH], [this.eyeB, [320, 240]]].map(([e, size]) => new Promise(ok => { e.done = () => { e.done = null; ok(); }; e.look(this.video, t, size); }))); return this.update(t * 1000); }
 
-  // call every animation frame
+  // call every animation frame: gives everything that happened since the last call
   update(nowMs) {
-    const o = this.out, v = this.video; o.jump = o.roll = false; o.events = []; if (!this.ready || v.readyState < 2 || v.currentTime === this.lastVT) return o; this.lastVT = v.currentTime; const now = nowMs / 1000, W = v.videoWidth, H = v.videoHeight;
-    // share the graphics chip: hands get every camera frame while they are up, the body every second one (and the other way round)
-    this.frame++; const busy = this.hands.size > 0, calib = !this.base, doBody = calib || !busy || this.frame % 2 === 0, doHands = !calib && (busy || this.frame % 2 === 1);
-    if (doBody) { const r = this.poser.detectForVideo(v, nowMs), lm = r.landmarks?.[0]; this.lm = lm; o.seen = !!(lm && lm[11].visibility > 0.5 && lm[12].visibility > 0.5);
-      if (o.seen) { const A = W / H, X = i => (1 - lm[i].x) * A, L = [X(11), lm[11].y], R = [X(12), lm[12].y]; this.feed({ yaw: -Math.atan2(lm[11].z - lm[12].z, Math.max(0.04, lm[11].x - lm[12].x)) * 57.3, tilt: Math.atan2(R[1] - L[1], Math.abs(R[0] - L[0]) || 1e-3) * 57.3, cx: (L[0] + R[0]) / 2, cy: (L[1] + R[1]) / 2, neck: (L[1] + R[1]) / 2 - lm[0].y, sw: Math.hypot(L[0] - R[0], L[1] - R[1]), up: [15, 16].some(i => lm[i].visibility > 0.6 && lm[i].y < (lm[11].y + lm[12].y) / 2 + Math.hypot(L[0] - R[0], L[1] - R[1]) * 0.62) }, now); } else { o.walk = 0; o.turn = 0; o.info.state = 'Step back into view'; this.slow = null; this.flips = []; } }
-    if (doHands) this.readHands(this.handr.detectForVideo(v, nowMs + 0.01), now, W, H); return o;
+    const o = this.out, now = nowMs / 1000; if (this.ready && !this.live && this.video.readyState >= 2 && this.video.currentTime !== this.lastVT && this.lastVT !== undefined) { this.lastVT = this.video.currentTime; this.picture(now); }
+    o.jump = this.q.jump; o.roll = this.q.roll; o.events = this.q.events; this.q = { jump: false, roll: false, events: [] }; if (now - this.bodyT > 0.6) { o.walk = 0; o.turn = 0; } for (const [k, h] of this.hands) if (now - h.lastT > 0.4) this.hands.delete(k); return o;
   }
 
-  readHands(hr, now, W, H) {
-    const o = this.out, seen = new Set(); hr.landmarks.forEach((lmk, i) => {
+  readBody(lm, t) {
+    const o = this.out, W = this.video.videoWidth, H = this.video.videoHeight; this.lm = lm; this.bodyT = t; o.seen = !!(lm && lm[11].visibility > 0.5 && lm[12].visibility > 0.5); if (!o.seen) { o.walk = 0; o.turn = 0; o.info.state = 'Step back into view'; for (const p of Object.values(this.pump)) p.clear(); return; }
+    const A = W / H, X = i => (1 - lm[i].x) * A, L = [X(11), lm[11].y], R = [X(12), lm[12].y], hand = i => (lm[i].visibility > 0.2 && lm[i].y < 1.2 ? lm[i].y : null);
+    this.feed({ yaw: -Math.atan2(lm[11].z - lm[12].z, Math.max(0.04, lm[11].x - lm[12].x)) * 57.3, tilt: Math.atan2(R[1] - L[1], Math.abs(R[0] - L[0]) || 1e-3) * 57.3, cx: (L[0] + R[0]) / 2, cy: (L[1] + R[1]) / 2, nx: X(0), ny: lm[0].y, sw: Math.hypot(L[0] - R[0], L[1] - R[1]), sL: L[1], sR: R[1], hL: hand(15), hR: hand(16) }, t);
+  }
+
+  readHands(hr, now) {
+    const W = this.video.videoWidth, H = this.video.videoHeight, seen = new Set(), B = this.base, ev = [], low = lit => (this.body?.cy ?? 0.5) + (B?.sw ?? 0.4) * (lit ? 1 : 0.72); hr.landmarks.forEach((lmk, i) => {
       const w = hr.worldLandmarks?.[i]; if (!w) return; const pts = lmk.map(q => ({ x: (1 - q.x) * W, y: q.y * H })), c = { x: (pts[0].x + pts[9].x) / 2, y: (pts[0].y + pts[9].y) / 2 }; let best = null, bd = Infinity;
-      for (const h of this.hands.values()) { if (seen.has(h)) continue; const d = Math.hypot(h.palm.x - c.x, h.palm.y - c.y); if (d < Math.max(3 * h.size, H * 0.25) && d < bd) { bd = d; best = h; } } if (!best) { best = new Hand('hand' + (++this.handId)); this.hands.set(best.key, best); }
-      seen.add(best); const n0 = o.events.length; best.update(pts, w, hr.handedness[i]?.[0]?.categoryName, now, o.events); const mid = this.body ? this.body.cx * H : W / 2; // which hand: by the side of your body, and it sticks
-      if (!best.side2 || Math.abs(best.palm.x - mid) > W * 0.12) best.side2 = best.palm.x < mid ? 'L' : 'R'; for (let k = n0; k < o.events.length; k++) o.events[k].hand = best.side2;
+      for (const h of this.hands.values()) { if (seen.has(h)) continue; const d = Math.hypot(h.palm.x - c.x, h.palm.y - c.y); if (d < Math.max(3 * h.size, H * 0.3) && d < bd) { bd = d; best = h; } } if (!best) { best = new SpellHand('hand' + (++this.handId)); this.hands.set(best.key, best); }
+      seen.add(best); const P = this.pump, swing = P.L.pace > 0.5 && P.R.pace > 0.5 || this.out.walk && P[best.side2 ?? 'L'].pace > 0.6; best.raised = c.y < low(best.lit) * H && !swing; /* a fist that jogs is not a spell */ const n0 = ev.length; best.update(pts, w, hr.handedness[i], now, ev); const mid = this.body ? this.body.cx * H : W / 2; // which hand: by the side of your body, and it sticks
+      if (!best.side2 || Math.abs(best.palm.x - mid) > W * 0.12) best.side2 = best.palm.x < mid ? 'L' : 'R'; for (let k = n0; k < ev.length; k++) ev[k].hand = best.side2;
     });
-    for (const [k, h] of [...this.hands]) if (!seen.has(h) && now - h.lastT > 0.3) this.hands.delete(k); const chestY = this.body ? (this.body.cy + this.body.sw * 0.75) * H : H * 0.75;
-    for (const h of this.hands.values()) { if (h.speed > 6 * h.size) this.punchT = now; if (now - h.lastT < 0.2 && h.palm.y < chestY + (h.lit || h.fist ? 0.3 * (this.body?.sw ?? 0) * H : 0)) this.handUpT = now; }
+    // both fists opened together: sparks instead of a second fireball
+    for (const e of ev) { if (e.type === 'snap') { this.q.events.push(e); continue; } if (now - (this.threw?.t ?? -9) < 0.28 && this.threw.hand !== e.hand) { this.q.events.push({ type: 'snap', hand: e.hand, dir: null, power: 1, both: true }); this.threw = null; } else { this.q.events.push(e); this.threw = { t: now, hand: e.hand }; } }
   }
 
   // one body reading -> walk / turn / jump / roll. (No camera needed: also used by the self-test.)
   feed(raw, now) {
-    const o = this.out, F = this.f, dt = clamp(now - this.bT, 0.005, 0.2); this.bT = now; const b = this.body = { ...raw }; for (const k of ['yaw', 'tilt', 'cx', 'cy', 'neck']) b[k] = F[k].at(raw[k], dt); b.vy = this.prevCy === undefined ? 0 : (this.prevCy - b.cy) / dt / raw.sw; this.prevCy = b.cy; const B = this.base; if (!B) return; if (raw.up) this.handUpT = now;
-    const I = o.info, casting = now - this.handUpT < 0.6 || now - this.punchT < 0.5; I.casting = casting;
-    if (!this.slow) this.slow = { yaw: b.yaw, tilt: b.tilt, cx: b.cx, qy: b.yaw, qt: b.tilt }; const S = this.slow, ease = tau => 1 - Math.exp(-dt / tau); S.yaw += (b.yaw - S.yaw) * ease(0.75); S.tilt += (b.tilt - S.tilt) * ease(0.75); S.cx += (b.cx - S.cx) * ease(0.6); S.qy += (b.yaw - S.qy) * ease(0.22); S.qt += (b.tilt - S.qt) * ease(0.2);
-    if (casting) { this.flips = []; this.sign = 0; this.turnS *= Math.exp(-dt * 10); this.heldT = 0; S.yaw = b.yaw; S.tilt = b.tilt; o.walk = 0; o.turn = 0; I.swing = 0; I.turn = 0; I.state = 'Casting'; return; }
-    // ---- walk: the shoulders swing to and fro around their slow average (twisting or rocking) ----
-    const sy = (b.yaw - S.yaw) / (7.5 / sens.walk), st = (b.tilt - S.tilt) / (3.4 / sens.walk), eY = S.eY = (S.eY ?? 0) + (sy * sy - (S.eY ?? 0)) * ease(0.6), eT = S.eT = (S.eT ?? 0) + (st * st - (S.eT ?? 0)) * ease(0.6), s = eT > eY * 0.7 ? st : sy; I.swing += (Math.min(1, Math.abs(s)) - I.swing) * ease(0.18);
-    const sg = s > 0.85 ? 1 : s < -0.85 ? -1 : 0; if (sg && sg !== this.sign) { const g = this.flips.length ? now - this.flips[this.flips.length - 1] : 9; if (g < 0.13) { /* a twitch, not a swing */ } else { if (g > 1.05) this.flips = []; this.flips.push(now); if (this.flips.length > 6) this.flips.shift(); } this.sign = sg; }
-    const n = this.flips.length, gaps = this.flips.slice(1).map((t, i) => t - this.flips[i]), mean = gaps.reduce((a, x) => a + x, 0) / (gaps.length || 1), since = n ? now - this.flips[n - 1] : 9, even = gaps.length > 1 && Math.max(...gaps) < 2.7 * Math.min(...gaps);
-    if (o.walk) { if (since > clamp(mean * 1.9, 0.5, 1.05)) { o.walk = 0; this.flips = []; this.sign = 0; } else { const rate = 1 / Math.max(0.1, mean); o.walk = rate > (o.walk === 2 ? 3.2 : 3.75) ? 2 : 1; } } else if (n >= 3 && even && since < 0.6) o.walk = 1;
-    // ---- turn: a lean counts at once; turned shoulders must be HELD (so one walking swing is not a turn) ----
-    const dead = 0.34 * sens.dead * (o.walk ? 1.35 : 1), lean = ((o.walk ? S.tilt : S.qt) - B.tilt) / 11 + (S.cx - B.cx) / B.sw / 0.42, tw = ((o.walk ? S.yaw : S.qy) - B.yaw) / 24; this.heldT = Math.abs(tw) > dead && Math.sign(tw) === (this.heldS ?? 0) ? this.heldT + dt : 0; this.heldS = Math.sign(tw); const rhythm = !o.walk && n >= 1 && since < 0.5;
-    this.leanT = Math.abs(lean) > dead ? (this.leanT ?? 0) + dt : 0; const L = this.leanT > (rhythm ? 0.4 : 0.1) || o.walk ? lean : 0, T = this.heldT > 0.38 || o.walk ? tw : 0, want = Math.abs(L) > Math.abs(T) ? L : T, mag = Math.max(0, Math.abs(want) - dead); const tgt = Math.sign(want) * Math.min(1, mag * 1.5 * sens.turn) ** 0.85; this.turnS += (tgt - this.turnS) * ease(0.11); o.turn = Math.abs(this.turnS) < 0.04 ? 0 : this.turnS; I.turn = o.turn;
+    const o = this.out, F = this.f, dt = clamp(now - this.bT, 0.005, 0.2); this.bT = now; const b = this.body = { ...raw }; for (const k of ['yaw', 'tilt', 'cx', 'cy', 'nx', 'ny']) b[k] = F[k].at(raw[k], dt); const vy = this.prevCy === undefined ? 0 : (this.prevCy - b.cy) / dt / raw.sw, vn = this.prevNy === undefined ? 0 : (b.ny - this.prevNy) / dt / raw.sw; this.prevCy = b.cy; this.prevNy = b.ny; const B = this.base; if (!B) return;
+    const I = o.info, S = this.slow ??= { yaw: b.yaw, tilt: b.tilt, cx: b.cx, nx: b.nx }, ease = tau => 1 - Math.exp(-dt / tau), P = this.pump, tau = o.walk ? 0.26 : 0.09; for (const k in S) S[k] += (b[k] - S[k]) * ease(k === 'yaw' && o.walk ? 0.5 : tau);
+    const busy = {}; for (const h of this.hands.values()) if (now - h.lastT < 0.25 && (h.lit || h.beam)) busy[h.side2] = true; I.casting = !!(busy.L || busy.R);
+
+    // ---- walk: both hands and both shoulders go up and down ----
+    const step = 0.09 / sens.walk; for (const [k, v] of [['L', b.hL], ['R', b.hR]]) P[k].at(v === null ? null : (v - b.cy) / B.sw, now, dt, step); /* measured from the shoulders, so a jump is not a step */ P.sL.at(b.sL / B.sw, now, dt, step * 0.2); P.sR.at(b.sR / B.sw, now, dt, step * 0.2);
+    const pL = P.L.pace * sens.walk, pR = P.R.pace * sens.walk, sh = Math.max(P.sL.pace, P.sR.pace) * sens.walk, both = Math.min(pL, pR), pace = (pL + pR) / 2, last = Math.max(-9, P.L.turns.at(-1) ?? -9, P.R.turns.at(-1) ?? -9), rate = busy.L ? P.R.rate(now) : busy.R ? P.L.rate(now) : Math.max(P.L.rate(now), P.R.rate(now)); I.swing = Math.min(1, both / 0.5);
+    if (!o.walk) {
+      const dL = P.L.drift, dR = P.R.drift, apart = dL * dR < 0 && Math.min(Math.abs(dL), Math.abs(dR)) > 0.07 / sens.walk, again = now - last < 0.3 && P.L.dir && P.R.dir; // hands crossing = a jog for sure; hands together need one turn, so raising both arms is not a step
+      if (both > 0.45 && sh > 0.05 && (apart || again) && now - (this.jumpT ?? -9) > 0.6 && (B.cy - b.cy) / B.sw < 0.12 && (b.ny - B.ny) / B.sw < 0.2) { o.walk = 1; this.stillT = 0; this.goT = now; }
+    } else {
+      const top = Math.max(pL, pR); this.stillT = top < 0.38 ? this.stillT + dt : 0; if (this.stillT > 0.1 || now - Math.max(last, this.goT) > 0.7) { o.walk = 0; this.stillT = 0; this.stopT = now; for (const k of ['L', 'R']) P[k].clear(); } else { const p = busy.L ? pR : busy.R ? pL : pace; if (o.walk === 1 ? rate > 3.5 && p > 0.9 || p > 4 : rate < 3 && p < 3.2) o.walk = 3 - o.walk; }
+    }
+
+    // ---- turn: lean (head and shoulders to one side), or hold your shoulders turned ----
+    const dead = 0.32 * sens.dead * (o.walk || I.casting ? 1.25 : 1), lean = ((S.nx - B.nx) * 0.6 + (S.cx - B.cx) * 0.4) / B.sw / 0.4 + (S.tilt - B.tilt) / 26, tw = (S.yaw - B.yaw) / 26; this.heldT = !I.casting && Math.abs(tw) > dead && Math.sign(tw) === this.heldS ? this.heldT + dt : 0; this.heldS = Math.sign(tw); this.leanT = Math.abs(lean) > dead ? this.leanT + dt : 0;
+    const L = this.leanT > (o.walk ? 0 : 0.05) ? lean : 0, T = this.heldT > 0.25 && !o.walk && I.swing < 0.6 && now - (this.stopT ?? -9) > 0.5 ? tw : 0 /* swinging arms look like a twist, so while you walk only leaning turns you */, want = Math.abs(L) > Math.abs(T) ? L : T, mag = Math.max(0, Math.abs(want) - dead), tgt = Math.sign(want) * Math.min(1, mag * 1.6 * sens.turn) ** 0.85; this.turnS += (tgt - this.turnS) * ease(0.07); o.turn = Math.abs(this.turnS) < 0.04 ? 0 : this.turnS; I.turn = o.turn;
+
     // ---- jump and roll: quick moves only, slow slouching does nothing ----
-    const lift = (B.cy - b.cy) / B.sw; if (this.jumpArm && lift > 0.2 / sens.jump && b.vy > 0.7) { o.jump = true; this.jumpArm = false; } if (lift < 0.08) this.jumpArm = true;
-    const drop = 1 - b.neck / B.neck; if (this.rollArm && drop > 0.5 / sens.roll) { o.roll = true; this.rollArm = false; } if (drop < 0.22) this.rollArm = true;
+    const lift = (B.cy - b.cy) / B.sw; if (this.jumpArm && lift > (o.walk ? 0.19 : 0.16) / sens.jump && vy > 0.5) { o.jump = this.q.jump = true; this.jumpArm = false; this.jumpT = now; } if (lift < 0.08) this.jumpArm = true;
+    const drop = (b.ny - B.ny) / B.sw; if (vn > 0.7) this.duckT = now; if (this.rollArm && drop > 0.36 / sens.roll && now - (this.duckT ?? -9) < 0.35) { this.q.roll = true; this.rollArm = false; } if (drop < 0.18) this.rollArm = true;
+
     // ---- you slowly settle in your chair: the centre follows while you rest ----
-    this.calm = o.walk || Math.abs(want) > dead * 0.9 || I.swing > 0.45 ? 0 : this.calm + dt; if (this.calm > 2) for (const k of ['yaw', 'tilt', 'cx', 'cy', 'neck']) B[k] += (b[k] - B[k]) * ease(9);
-    I.state = o.roll ? 'Roll' : o.jump ? 'Jump' : o.walk === 2 ? 'Running' : o.walk ? 'Walking' : o.turn ? (o.turn > 0 ? 'Turning right' : 'Turning left') : I.swing > 0.7 ? 'Keep rocking...' : 'Ready';
+    this.calm = o.walk || I.casting || Math.abs(want) > dead * 0.9 || I.swing > 0.5 ? 0 : this.calm + dt; if (this.calm > 1.5) for (const k of ['yaw', 'tilt', 'cx', 'cy', 'nx', 'ny']) B[k] += (b[k] - B[k]) * ease(9);
+    const lit = [...this.hands.values()].find(h => h.lit); I.state = this.q.roll ? 'Roll' : this.q.jump ? 'Jump' : lit?.beam ? 'Beam' : lit ? (lit.charge >= BOMB ? 'Fire-bomb ready: open your hand' : 'Fire grows: open your hand') : o.walk === 2 ? 'Running' : o.walk ? 'Walking' : o.turn ? (o.turn > 0 ? 'Turning right' : 'Turning left') : b.hL === null || b.hR === null ? 'Show both hands to walk' : 'Ready';
   }
 
-  // sit straight and still for two seconds; returns 0..1
+  // sit straight and still for a moment; returns 0..1
   calibrate(dt) {
     if (!this.body || !this.out.seen) { this.cal = null; return 0; } const b = this.body, c = this.cal ??= { t: 0, n: 0, s: {}, p: { ...b } }, moved = Math.abs(b.yaw - c.p.yaw) / 8 + Math.abs(b.cx - c.p.cx) / b.sw * 4 + Math.abs(b.cy - c.p.cy) / b.sw * 4; for (const k of ['yaw', 'cx', 'cy']) c.p[k] += (b[k] - c.p[k]) * 0.2; this.calMsg = Math.abs(b.tilt) > 11 ? 'Level your shoulders' : b.sw < 0.17 ? 'Come a little closer' : b.sw > 0.95 ? 'Move back a little' : moved > 0.9 ? 'Hold still...' : 'Perfect, stay like that';
-    if (this.calMsg !== 'Perfect, stay like that') { c.t = Math.max(0, c.t - dt * 1.5); if (!c.t) { c.n = 0; c.s = {}; } return c.t / 2; } c.t += dt; c.n++; for (const k of ['sw', 'cx', 'cy', 'tilt', 'neck', 'yaw']) c.s[k] = (c.s[k] ?? 0) + b[k]; if (c.t < 2) return c.t / 2; this.base = Object.fromEntries(Object.entries(c.s).map(([k, x]) => [k, x / c.n])); this.cal = null; const keep = this.body; this.resetMotion(); this.body = keep; return 1;
+    if (this.calMsg !== 'Perfect, stay like that') { c.t = Math.max(0, c.t - dt * 1.5); if (!c.t) { c.n = 0; c.s = {}; } return c.t / 1.3; } c.t += dt; c.n++; for (const k of ['sw', 'cx', 'cy', 'tilt', 'nx', 'ny', 'yaw']) c.s[k] = (c.s[k] ?? 0) + b[k]; if (c.t < 1.3) return c.t / 1.3; this.base = Object.fromEntries(Object.entries(c.s).map(([k, x]) => [k, x / c.n])); this.cal = null; const keep = this.body; this.resetMotion(); this.body = keep; return 1;
   }
-  recalibrate() { this.base = null; this.cal = null; this.out.walk = 0; this.out.turn = 0; }
+  recalibrate() { this.base = null; this.cal = null; this.out.walk = 0; this.out.turn = 0; this.hands.clear(); }
 
   drawPreview(g, w, h) {
     const v = this.video, I = this.out.info; g.save(); g.clearRect(0, 0, w, h); g.translate(w, 0); g.scale(-1, 1); if (v.readyState >= 2) { const s = Math.max(w / v.videoWidth, h / v.videoHeight); this.pv = [s, (w - v.videoWidth * s) / 2, (h - v.videoHeight * s) / 2]; g.drawImage(v, this.pv[1], this.pv[2], v.videoWidth * s, v.videoHeight * s); } g.restore(); if (!this.pv) return; g.fillStyle = 'rgba(12,16,24,.28)'; g.fillRect(0, 0, w, h); const [s, ox, oy] = this.pv, lm = this.lm, P = (x, y) => [w - (x * v.videoWidth * s + ox), y * v.videoHeight * s + oy];
     if (lm) { g.lineCap = 'round'; g.lineWidth = 3; g.strokeStyle = this.out.seen ? 'rgba(232,196,120,.95)' : 'rgba(255,90,70,.9)'; g.beginPath(); for (const [a, b] of [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16]]) if (lm[a].visibility > 0.4 && lm[b].visibility > 0.4) { g.moveTo(...P(lm[a].x, lm[a].y)); g.lineTo(...P(lm[b].x, lm[b].y)); } g.stroke(); const [hx, hy] = P(lm[0].x, lm[0].y); g.beginPath(); g.arc(hx, hy, h * 0.1, 0, 7); g.stroke(); }
-    for (const q of this.hands.values()) { const x = q.palm.x * s - ox * 0 + (w - v.videoWidth * s) / 2, y = q.palm.y * s + oy, r = h * 0.075; g.fillStyle = q.lit ? 'rgba(255,130,40,.55)' : 'rgba(255,255,255,.25)'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = '#ffb35a'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, r, -1.57, -1.57 + 6.283 * Math.min(1, q.fist ? q.charge / 0.5 : q.lit ? 1 : 0)); g.stroke(); }
+    for (const q of this.hands.values()) { const x = q.palm.x * s - ox * 0 + (w - v.videoWidth * s) / 2, y = q.palm.y * s + oy, r = h * 0.075; g.fillStyle = q.lit ? 'rgba(255,130,40,.55)' : 'rgba(255,255,255,.25)'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = '#ffb35a'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, r, -1.57, -1.57 + 6.283 * Math.min(1, q.fist ? q.charge / BOMB : q.lit ? 1 : 0)); g.stroke(); }
     // turn gauge along the bottom
     g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(w * 0.2, h - 7, w * 0.6, 3); g.fillStyle = '#ffce7a'; const k = I.turn * w * 0.3; g.fillRect(w / 2 + Math.min(0, k), h - 8, Math.abs(k) + 2, 5);
   }

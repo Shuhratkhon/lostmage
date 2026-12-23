@@ -1,12 +1,12 @@
 // Which recording (assets/voice/<name>.ogg) belongs to which wizard line. The text must match the game's text
 // exactly; a line without a recording is spoken by the browser's own voice.
-export const VOICE_V = 2; // raise after new recordings, so browsers do not play old ones
+export const VOICE_V = 3; // raise after new recordings, so browsers do not play old ones
 export const VOICE = {
   'Sit up straight, young apprentice. Magic hath no love for a crooked back.': 'intro',
   'Well met. Now, which magic doth call to thee? Speak its name aloud.': 'choose',
-  'Fire! A bold choice. Make a fist to kindle the flame. Hold it still... then punch, and let it fly!': 'fire',
+  'Fire! A bold choice. Raise thy fist, and the flame shall grow. Then open thy hand, and let it fly!': 'fire',
   'Fire! A bold choice. Press F to hurl it. The other buttons are for braver souls.': 'firekeys',
-  'Hearken well. Rock thy shoulders to walk. Lean to turn. Rise up to leap. And duck thy head, to roll.': 'move',
+  'Hearken well. Swing both thy hands and shoulders to walk. Swing them faster, to run. Lean to turn. Rise up to leap. And duck thy head, to roll.': 'move',
   'Ha! One less fiend to trouble the realm.': 'kill_1',
   'By my beard! A fine cast.': 'kill_2',
   'Thy old master would be... mildly impressed.': 'kill_3',

@@ -28,18 +28,18 @@ One connected world, always day, three districts:
 ## Controls (sitting)
 | Action | Body |
 |---|---|
-| Walk | rock shoulders back and forth |
-| Run | rock shoulders faster |
+| Walk | swing both hands and shoulders up and down |
+| Run | the same, faster |
 | Turn (tank style) | lean body left / right |
 | Walk/run + turn | both together |
 | Jump | lift body up a little |
 | Roll | lower head to show its top, then rise (can combine with walking) |
-| Spells | hands (Fire: same moves as the first prototype) |
+| Spells | hands: fist grows the fire, open hand throws it, straight hand = beam |
 | Voice | "map", "come Vex", "fly Lumi", "attack Vex", "ultimate Vex" ... |
 
 No backing up, strafing, blocking, stamina or mana. No lock-on. Aim = palm direction, helped by auto-aim at the nearest enemy.
 
-**Walking vs punching:** walking = shoulders twist in a steady rhythm (left forward while right goes back) for at least ~2 swings. A punch = one fast arm move. Shoulder sway is ignored for ~0.4 s around a punch.
+**Walking vs casting:** walking = both hands and shoulders go up and down. Spells look only at the shape of a raised, steady hand, so one hand can cast while the other keeps the walk going.
 
 ## Spells
 Cooldowns only, not shown. Casting during cooldown shows a small "On cooldown" at the bottom centre, which fades.
