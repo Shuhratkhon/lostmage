@@ -1,9 +1,10 @@
 // Background worker: finds one thing (the body or the hands) in camera pictures, so the game never waits for it.
-// The body runs on the processor and the hands on the graphics chip, so they do not wait for each other.
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14', MODELS = 'https://storage.googleapis.com/mediapipe-models/';
+const POSE = n => MODELS + `pose_landmarker/pose_landmarker_${n}/float16/1/pose_landmarker_${n}.task`, HAND = MODELS + 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+// name, ways to run it (best first: [model, processor or graphics chip]), settings
 const KIND = {
-  body: ['PoseLandmarker', MODELS + 'pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', { numPoses: 1, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.45, minTrackingConfidence: 0.45 }],
-  hands: ['HandLandmarker', MODELS + 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', { numHands: 2, minHandDetectionConfidence: 0.35, minHandPresenceConfidence: 0.4, minTrackingConfidence: 0.4 }],
+  body: ['PoseLandmarker', [[POSE('full'), 'CPU'], [POSE('lite'), 'CPU'], [POSE('full'), 'GPU']], { numPoses: 1, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.45, minTrackingConfidence: 0.45 }],
+  hands: ['HandLandmarker', [[HAND, 'GPU'], [HAND, 'CPU']], { numHands: 2, minHandDetectionConfidence: 0.35, minHandPresenceConfidence: 0.4, minTrackingConfidence: 0.4 }],
 };
 // Every camera and every room is different, so the light on you is measured all the time and each picture gets the brightness, contrast and
 // colour it needs before it is read (like the face light meter in a phone camera). A well lit picture stays as it is: that reads best.
@@ -49,13 +50,34 @@ function point(src, f, aim, sw, mid) { // aim: [[x, y, name], ...] raised wrists
   sheet(four, f); four.fillStyle = '#5a6470'; four.fillRect(0, 0, W, H); for (const h of held) { const q = sw * 0.6, x = clamp(h[0] * W - q, 0, W - 2), y = clamp(h[1] * H - q, 0, H - 2), w = Math.min(q * 2, W - x), v = Math.min(q * 2, H - y); four.drawImage(src, x, y, w, v, x, y, w, v); } /* an empty picture with only the other hand in it, so that one is not lost */ four.drawImage(glove, a[0] * W + (a[0] < mid ? dx : -dx) * sw - z / 2, a[1] * H + dy * sw - z / 2, z, z); const g = find.detectForVideo(four.canvas, ++last); point.did = [tries[a[2]], g.landmarks.length];
 }
 const blank = new OffscreenCanvas(320, 240); blank.getContext('2d').fillRect(0, 0, 320, 240);
-let kind, lib, files, find, last = 0;
-const build = delegate => { const [cls, modelAssetPath, opt] = KIND[kind]; return lib[cls].createFromOptions(files, { baseOptions: { modelAssetPath, delegate }, runningMode: 'VIDEO', ...opt }); };
-onmessage = async ({ data: m }) => {
-  if (m.kind) {
-    kind = m.kind; try { lib = await import(CDN + '/vision_bundle.mjs'); files = await lib.FilesetResolver.forVisionTasks(CDN + '/wasm'); const way = kind === 'body' ? ['CPU', 'GPU'] : ['GPU', 'CPU']; try { find = await build(way[0]); } catch { find = await build(way[1]); } for (let i = 1; i < 4; i++) find.detectForVideo(blank, last = i); /* the first look is slow: do it now */ postMessage({ ready: true }); } catch (e) { postMessage({ fail: String(e?.message ?? e) }); } return;
-  }
-  const t0 = performance.now(); let r = null; try { last = Math.max(last + 1, Math.round(m.t * 1000)); point.did = null; const src = correct(m.f, m.face, m.spot); if (m.aim?.length) point(src, m.f, m.aim, m.sw * m.f.width, m.mid); r = find.detectForVideo(src, ++last); if (kind === 'hands') held = r.landmarks.map(h => [(h[0].x + h[9].x) / 2, (h[0].y + h[9].y) / 2]); if (kind === 'body' && r.landmarks[0] && !person(r.landmarks[0], m.f)) { r = { landmarks: [] }; find.detectForVideo(blank, ++last); /* it follows something that is no person: let go and look again */ } if (r.landmarks.length) { good = correct.i; miss = 0; found = true; } else if (++miss > 12) found = false; if (kind === 'hands') { const h = r.landmarks[0]; if (h) { const x = h.map(p => p.x), y = h.map(p => p.y), u = Math.min(...x), v = Math.min(...y), w = Math.max(...x) - u, q = Math.max(...y) - v; own = [u + w * 0.2, v + q * 0.2, w * 0.6, q * 0.6]; } else if (miss > 4) { own = null; delete lights.own; } } } catch (e) { postMessage({ warn: String(e?.message ?? e) }); }
-  m.f.close(); const ms = performance.now() - t0;
-  postMessage({ t: m.t, ms, did: point.did, look: correct.i, light, r: r && (kind === 'body' ? { landmarks: r.landmarks?.[0]?.slice(0, 21) ?? null } : { landmarks: r.landmarks, worldLandmarks: r.worldLandmarks, handedness: r.handedness.map(h => h[0]?.categoryName) }) });
+let kind, lib, files, find, way, last = 0;
+// Which way is the fastest depends on the computer, and on how busy the game keeps the graphics chip. When this one is slow, the next one is
+// tried for a moment in the real game, and the faster one stays.
+const SLOW = 36; let race = { ms: [], skip: 8 }, races = 0, best = 0, old = null, raced = '';
+async function compare(ms) {
+  if (race.wait || race.skip-- > 0) return; race.ms.push(ms); if (race.ms.length < 16) return; const now = race.ms.sort((a, b) => a - b)[8]; race = { ms: [], skip: 6 };
+  if (old) { raced = [old.ms, now].map(Math.round).join('>'); if (now > old.ms * 0.8) { const f = find; find = old.find; way = old.way; f.close(); best = old.ms; } else { old.find.close(); best = now; } old = null; fresh = true; race.skip = 3; return; }
+  const next = KIND[kind][1].slice(0, 2).find(w => w !== way); if (now < SLOW || races > 3 || now < best * 1.35) { race.skip = 30; return; } races++; // again only when it has become much slower than after the last race
+  race.wait = true; try { const f = await build(next); for (let i = 1; i < 4; i++) f.detectForVideo(blank, ++last); old = { find, way, ms: now }; find = f; way = next; } catch { /* stay with this one */ } race = { ms: [], skip: 6 };
+}
+const build = ([modelAssetPath, delegate]) => { const [cls, , opt] = KIND[kind]; return lib[cls].createFromOptions(files, { baseOptions: { modelAssetPath, delegate }, runningMode: 'VIDEO', ...opt }); };
+// The camera itself, without the page in between: pictures come straight here, so a busy game never makes them wait. Only the newest one is
+// read. hint: what the page knows from the other reader (face, hand, raised wrists), gap: rest between two looks, in seconds
+let hint = {}, newest = null, due = false, lastAt = -9, off = Infinity; const bell = new MessageChannel(), room = paper(), clock = () => (performance.timeOrigin + performance.now()) / 1000;
+async function watch(stream) { const rd = stream.getReader(); for (;;) { const { value: v, done } = await rd.read(); if (done) return; newest?.close(); newest = v; if (!due) { due = true; bell.port2.postMessage(0); } } }
+bell.port1.onmessage = () => {
+  due = false; const v = newest; newest = null; if (!v) return; const now = clock(), stamp = v.timestamp / 1e6; off = Math.min(off + 1e-5, now - stamp); const t = stamp + off; /* when it was taken: the quickest picture so far shows how the two clocks differ */ if (now - lastAt < (hint.gap ?? 0)) { v.close(); return; } lastAt = now;
+  const k = Math.min(1, (kind === 'body' ? 480 : 640) / v.displayWidth), w = Math.round(v.displayWidth * k), h = Math.round(v.displayHeight * k); sheet(room, { width: w, height: h }); room.drawImage(v, 0, 0, w, h); v.close(); look({ f: room.canvas, abs: t, t: t % 1e6, ...hint });
 };
+onmessage = async ({ data: m }) => {
+  if (m.hint) { hint = m.hint; return; } if (m.stream) { watch(m.stream).catch(e => postMessage({ warn: String(e) })); return; }
+  if (m.kind) {
+    kind = m.kind; try { lib = await import(CDN + '/vision_bundle.mjs'); files = await lib.FilesetResolver.forVisionTasks(CDN + '/wasm'); for (const w of KIND[kind][1]) try { find = await build(w); way = w; break; } catch (e) { if (w === KIND[kind][1].at(-1)) throw e; } for (let i = 1; i < 4; i++) find.detectForVideo(blank, last = i); /* the first look is slow: do it now */ postMessage({ ready: true }); } catch (e) { postMessage({ fail: String(e?.message ?? e) }); } return;
+  }
+  look(m); m.f.close();
+};
+function look(m) {
+  const t0 = performance.now(); let r = null; try { last = Math.max(last + 1, Math.round(m.t * 1000)); point.did = null; const src = correct(m.f, m.face, m.spot); if (m.aim?.length) point(src, m.f, m.aim, m.sw * m.f.width, m.mid); r = find.detectForVideo(src, ++last); if (kind === 'hands') held = r.landmarks.map(h => [(h[0].x + h[9].x) / 2, (h[0].y + h[9].y) / 2]); if (kind === 'body' && r.landmarks[0] && !person(r.landmarks[0], m.f)) { r = { landmarks: [] }; find.detectForVideo(blank, ++last); /* it follows something that is no person: let go and look again */ } if (r.landmarks.length) { good = correct.i; miss = 0; found = true; } else if (++miss > 12) found = false; if (kind === 'hands') { const h = r.landmarks[0]; if (h) { const x = h.map(p => p.x), y = h.map(p => p.y), u = Math.min(...x), v = Math.min(...y), w = Math.max(...x) - u, q = Math.max(...y) - v; own = [u + w * 0.2, v + q * 0.2, w * 0.6, q * 0.6]; } else if (miss > 4) { own = null; delete lights.own; } } } catch (e) { postMessage({ warn: String(e?.message ?? e) }); }
+  const ms = performance.now() - t0; compare(ms);
+  postMessage({ t: m.t, abs: m.abs, ms, way: way[0].match(/([a-z]+)\.task/)[1] + ' ' + way[1] + (raced && ' ' + raced), did: point.did, look: correct.i, light, r: r && (kind === 'body' ? { landmarks: r.landmarks?.[0]?.slice(0, 21) ?? null } : { landmarks: r.landmarks, worldLandmarks: r.worldLandmarks, handedness: r.handedness.map(h => h[0]?.categoryName) }) });
+}

@@ -431,8 +431,8 @@ export function setupEncounters(G) {
   }
   function ultimate(p, t) {
     if (p.state !== 'here') { G.toast(p.name + ' is not here'); return; }
-    if (p.ult < 1) { G.toast(p.name + ' ultimate is charging (' + Math.floor(p.ult * 100) + '%)'); return; }
-    if (p.key === 'vex') { if (!petShoot(p, t, true)) { G.toast('No enemy in sight'); return; } summonText('Vex: Void Orb'); }
+    if (p.ult < 1) { G.toast(p.name + ' ultimate is charging (' + Math.floor(p.ult * 100) + '%)'); return `is charging, ${Math.floor(p.ult * 100)}%`; }
+    if (p.key === 'vex') { if (!petShoot(p, t, true)) { G.toast('No enemy in sight'); return 'sees no enemy'; } summonText('Vex: Void Orb'); }
     else {
       // big heal: green rings rise around you, health and shield fill
       player.hp = player.maxHp; player.shield = shieldMax; summonText('Lumi: Bloom');
@@ -461,7 +461,7 @@ export function setupEncounters(G) {
         const k = clamp01((t - p.t0) / 0.9);
         p.s = easeOut(k); p.pos.lerp(want, 1 - Math.exp(-6 * dt));
         if (Math.random() < dt * 40) swirl(p.pos, p.color, 2);
-        if (k >= 1) { p.state = 'here'; play(p.obj, 'Idle', 0.3); }
+        if (k >= 1) { p.state = 'here'; play(p.obj, 'Idle', 0.3); if (p.todo) { const q = p.todo; p.todo = null; order(p.key, q, t); } }
       } else if (p.state === 'here') {
         p.pos.lerp(want, 1 - Math.exp(-5 * dt));
         p.ult = Math.min(1, p.ult + dt / p.ultFull);
@@ -515,16 +515,12 @@ export function setupEncounters(G) {
   }
 
   // ---------- voice / keys ----------
-  // words = the set of things heard (see voice.js)
-  function command(w, t) {
-    for (const k of ['vex', 'lumi']) {
-      if (!w.has(k)) continue; const p = pets[k];
-      if (w.has('ultimate')) { ultimate(p, t); return k + ' ultimate'; }
-      if (w.has('attack')) { attack(p, t); return k + ' attack'; }
-      if (w.has('leave')) { dismiss(p, t); return k + ' leave'; }
-      if (w.has('come')) { summon(p, t); return k + ' come'; }
-    }
-    return null;
+  // an order you gave by voice (see intent.js). A pet that is away comes first and then does it
+  const WORD = { ult: 'ultimate', attack: 'attack', come: 'comes', leave: 'flies away' };
+  function order(key, what, t, times = 1) {
+    const p = pets[key]; if (what === 'come') summon(p, t); else if (what === 'leave') { p.todo = null; dismiss(p, t); }
+    else if (p.state === 'here') { if (what === 'ult') { const no = ultimate(p, t); if (no) return p.name + ' ' + no; } else for (let i = 0; i < times; i++) setTimeout(() => attack(p, G.now()), i * 700); } else { summon(p, t); if (p.state !== 'coming') return p.name + ' cannot come now'; p.todo = what; }
+    return p.name + ' ' + WORD[what];
   }
   function attack(p, t) { if (p.state !== 'here') { G.toast(p.name + ' is not here'); return; } for (let i = 0; i < (p.key === 'vex' ? 3 : 1); i++) setTimeout(() => petShoot(p, G.now()), i * 220); }
   function key(code, t) {
@@ -555,7 +551,7 @@ export function setupEncounters(G) {
 
   return {
     step(dt, t) { stepBosses(dt); stepPets(dt, t); stepProjs(dt, t); zones.tick(dt); hud(t); },
-    targets: bossTargets, respawnPoint, command, key,
+    targets: bossTargets, respawnPoint, order, key,
     absorb(dmg) { const a = Math.min(player.shield, dmg); player.shield -= a; return dmg - a; },
     petHit, pets, bosses, zones,
     hurtPets, hurtPetsLine,

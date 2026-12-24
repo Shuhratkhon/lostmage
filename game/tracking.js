@@ -33,10 +33,13 @@ class Pump {
 // one background worker. It always gets the newest picture; old ones are skipped, never queued
 class Eye {
   static open(kind, onResult) {
-    return new Promise((ok, no) => { const w = new Worker(new URL('./eye.js', import.meta.url)), e = new Eye(); Object.assign(e, { w, kind, busy: false, ms: 0, n: 0, sent: 0 }); const late = setTimeout(() => no(new Error('The camera reader did not load. Check your internet.')), 60000);
+    return new Promise((ok, no) => { const w = new Worker(new URL('./eye.js', import.meta.url)), e = new Eye(); Object.assign(e, { w, kind, busy: false, ms: 0, n: 0, sent: 0, every: 0.05 }); const late = setTimeout(() => no(new Error('The camera reader did not load. Check your internet.')), 60000);
       w.onerror = ev => { clearTimeout(late); no(new Error(ev.message || 'camera reader')); };
-      w.onmessage = ({ data: m }) => { if (m.ready) { clearTimeout(late); ok(e); } else if (m.fail) { clearTimeout(late); no(new Error(m.fail)); } else if (m.warn) { if (!e.warned) console.warn(kind, m.warn); e.warned = true; } else { e.busy = false; e.n++; e.used = m.look; e.light = m.light; e.ms += (m.ms - e.ms) * 0.1; e.lag = performance.now() / 1000 - m.t; if (m.r) onResult(m.r, m.t); e.done?.(); if (e.next) { const n = e.next; e.next = null; e.look(...n); } } }; w.postMessage({ kind }); });
+      w.onmessage = ({ data: m }) => { if (m.ready) { clearTimeout(late); ok(e); } else if (m.fail) { clearTimeout(late); no(new Error(m.fail)); } else if (m.warn) { if (!e.warned) console.warn(kind, m.warn); e.warned = true; } else { e.busy = false; e.n++; e.used = m.look; e.way = m.way; e.light = m.light; e.ms += (m.ms - e.ms) * 0.1; const t = m.abs ? m.abs - performance.timeOrigin / 1000 : m.t; e.lag = performance.now() / 1000 - t; if (e.t) e.every += (Math.min(1, t - e.t) - e.every) * 0.1; e.t = t; if (m.r) onResult(m.r, t); e.done?.(); if (e.next) { const n = e.next; e.next = null; e.look(...n); } } }; w.postMessage({ kind }); });
   }
+  // give it the camera itself (Chrome and Edge). Other browsers: the page hands over every picture (look)
+  watch(track) { if (!track || !window.MediaStreamTrackProcessor) return false; try { const { readable } = new MediaStreamTrackProcessor({ track: track.clone(), maxBufferSize: 1 }); this.w.postMessage({ stream: readable }, [readable]); return this.direct = true; } catch { return false; } }
+  hint(h) { if (this.direct) this.w.postMessage({ hint: h }); }
   async look(src, t, size, face, spot, aim) { if (this.busy) { this.next = [src, t, size, face, spot, aim]; return false; } this.busy = true; try { const f = await createImageBitmap(src, size ? { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'low' } : undefined); this.w.postMessage({ f, t, face, spot, ...aim }, [f]); this.sent++; } catch { this.busy = false; } return true; }
 }
 
@@ -45,17 +48,20 @@ export class Tracker {
     this.video = video; this.mind = mind; this.watch = mind?.watchBody(); this.rw = 0; this.ready = false; this.base = null; this.body = null; this.hands = new Map(); this.handId = 0; this.lm = null; this.bodyT = -9; this.q = { jump: false, roll: false, events: [] };
     this.out = { walk: 0, turn: 0, jump: false, roll: false, events: [], seen: false, info: { casting: false, swing: 0, turn: 0, state: '' } }; this.resetMotion();
   }
-  resetMotion() { this.f = { yaw: new Euro(3, 0.03), tilt: new Euro(3, 0.04), cx: new Euro(3.5, 1), cy: new Euro(4.5, 2), nx: new Euro(3.5, 1), ny: new Euro(4.5, 2) }; this.pump = { L: new Pump(), R: new Pump(), sL: new Pump(), sR: new Pump(), bL: new Pump(), bR: new Pump() }; this.slow = null; this.rw = 0; this.turnS = 0; this.leanT = 0; this.stillT = 0; this.hop = false; this.jumpArm = this.rollArm = true; this.bT = 0; this.calm = 0; this.prevCy = this.prevNy = undefined; }
+  resetMotion() { this.f = { yaw: new Euro(3, 0.03), tilt: new Euro(3, 0.04), cx: new Euro(3.5, 1), cy: new Euro(4.5, 2), nx: new Euro(3.5, 1), ny: new Euro(4.5, 2) }; this.pump = { L: new Pump(), R: new Pump(), sL: new Pump(), sR: new Pump(), bL: new Pump(), bR: new Pump() }; this.slow = null; this.rw = 0; this.turnS = 0; this.leanT = 0; this.lean = null; this.stillT = 0; this.hop = false; this.jumpArm = this.rollArm = true; this.bT = 0; this.calm = 0; this.prevCy = this.prevNy = undefined; }
 
   async start() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, min: 15 } }, audio: false }).catch(e => { if (e.name === 'OverconstrainedError') return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); throw e; }); this.video.srcObject = stream; await this.video.play();
-    [this.eyeB, this.eyeH] = await Promise.all([Eye.open('body', (r, t) => this.readBody(r.landmarks, t)), Eye.open('hands', (r, t) => this.base && this.readHands(r, t))]); this.ready = true;
+    [this.eyeB, this.eyeH] = await Promise.all([Eye.open('body', (r, t) => { this.readBody(r.landmarks, t); this.tell(); }), Eye.open('hands', (r, t) => this.base && this.readHands(r, t))]); this.ready = true; const track = stream?.getVideoTracks?.()[0]; if (!window.noDirect && this.eyeB.watch(track) && this.eyeH.watch(track)) { this.live = this.direct = true; return; }
     if (this.video.requestVideoFrameCallback) { const on = () => { this.picture(performance.now() / 1000); this.video.requestVideoFrameCallback(on); }; this.video.requestVideoFrameCallback(on); this.live = true; } else this.lastVT = -1;
   }
+  // the readers look by themselves; they only need to know what the other one found, and who may rest
+  tell() { if (!this.direct) return; const g = this.rest(performance.now() / 1000); this.eyeB.hint({ face: this.face, gap: g.body }); this.eyeH.hint({ face: this.face, spot: this.spot, ...this.aim, gap: g.hands }); }
+  // on a slow computer the reader you need now goes first and the other one looks a little less often
+  rest(t) { const up = [...this.hands.values()].some(h => t - h.lastT < 0.3 && h.raised && h.speed < 5 * h.size), jog = this.out.walk || this.out.turn || this.out.info.swing > 0.5, slow = this.eyeB.ms + this.eyeH.ms > 45; return { body: slow && up && !jog ? 0.055 : 0, hands: slow && jog && !up ? 0.055 : 0 }; }
   // a new camera picture: give it to whoever is free. Whichever you are using now goes first, the other one looks a little less often
   picture(t) {
-    const up = [...this.hands.values()].some(h => t - h.lastT < 0.3 && h.raised && h.speed < 5 * h.size), jog = this.out.walk || this.out.info.swing > 0.5;
-    if (!(up && !jog) || t - (this.tB ?? 0) > 0.055) { this.tB = t; this.eyeB.look(this.video, t, this.small(), this.face); } if (!(jog && !up) || t - (this.tH ?? 0) > 0.055) { this.tH = t; this.eyeH.look(this.video, t, null, this.face, this.spot, this.aim); }
+    const g = this.rest(t); if (t - (this.tB ?? 0) >= g.body) { this.tB = t; this.eyeB.look(this.video, t, this.small(), this.face); } if (t - (this.tH ?? 0) >= g.hands) { this.tH = t; this.eyeH.look(this.video, t, null, this.face, this.spot, this.aim); }
   }
   small() { return [480, Math.round(480 * this.video.videoHeight / this.video.videoWidth) || 360]; }
   // how long the slower of the two readers takes, in milliseconds (the game draws less when this gets high)
@@ -74,7 +80,11 @@ export class Tracker {
   // raised wrists, for the hand reader: a fist there is hard to find, so it is told where to look (eye.js)
   static wrists(lm, W, H) { const sw = Math.hypot(lm[11].x - lm[12].x, (lm[11].y - lm[12].y) * H / W), low = (lm[11].y + lm[12].y) / 2 + sw * 0.72 * W / H; return { sw, mid: (lm[11].x + lm[12].x) / 2, aim: [['a', 15, 17, 19], ['b', 16, 18, 20]].filter(q => lm[q[1]].visibility > 0.35).map(([n, ...q]) => [q.reduce((s, i) => s + lm[i].x, 0) / 3, q.reduce((s, i) => s + lm[i].y, 0) / 3, n]).filter(([x, y]) => x > 0 && x < 1 && y > 0 && y < Math.min(1.02, low)) }; }
 
+  // now and then the reader is wrong for a single picture (your head is at your waist, then back). No body moves that fast, so such a jump only counts when the next picture says the same
+  slip(lm, t) { const A = this.video.videoHeight / this.video.videoWidth || 0.75, p = this.sure, q = [0, 11, 12].map(i => [lm[i].x, lm[i].y * A]), sw = Math.hypot(q[1][0] - q[2][0], q[1][1] - q[2][1]); if (p && !this.slipped && t - p.t < 0.3) { const d = Math.max(...q.map((a, i) => Math.hypot(a[0] - p.q[i][0], a[1] - p.q[i][1]))) / Math.max(0.05, Math.min(sw, p.sw) || p.sw); if (d > 0.45 && d / Math.max(0.02, t - p.t) > 7) return this.slipped = true; } this.slipped = false; this.sure = { q, sw, t }; return false; }
+
   readBody(lm, t) {
+    if (lm && this.slip(lm, t)) return;
     const o = this.out, W = this.video.videoWidth, H = this.video.videoHeight; this.lm = lm; this.bodyT = t; o.seen = !!(lm && lm[11].visibility > 0.5 && lm[12].visibility > 0.5); if (!o.seen) { this.face = this.spot = this.aim = null; o.walk = this.rw = 0; o.turn = 0; o.info.state = { dark: 'Too dark: turn on a light', bright: 'Too bright: less light', good: 'Step back into view' }[this.lightState]; for (const p of Object.values(this.pump)) p.clear(); return; }
     { const x = lm.slice(0, 11).map(p => p.x), y = lm.slice(0, 11).map(p => p.y), l = Math.min(...x), u = Math.min(...y), w = Math.max(...x) - l, h = Math.max(...y) - u; this.face = w > 0.02 ? [l - w * 0.05, u - h * 0.1, w * 1.1, h * 1.2] : null;
       // the higher hand, as the body reader sees it (wrist, little finger, pointing finger)
@@ -98,7 +108,9 @@ export class Tracker {
   // one body reading -> walk / turn / jump / roll. (No camera needed: also used by the self-test.)
   feed(raw, now) {
     const o = this.out, F = this.f, dt = clamp(now - this.bT, 0.005, 0.2); this.bT = now; const b = this.body = { ...raw }; for (const k of ['yaw', 'tilt', 'cx', 'cy', 'nx', 'ny']) b[k] = F[k].at(raw[k], dt); const vy = this.prevCy === undefined ? 0 : (this.prevCy - b.cy) / dt / raw.sw, vn = this.prevNy === undefined ? 0 : (b.ny - this.prevNy) / dt / raw.sw; this.prevCy = b.cy; this.prevNy = b.ny; const B = this.base; if (!B) return;
-    const I = o.info, S = this.slow ??= { tilt: b.tilt }, ease = tau => 1 - Math.exp(-dt / tau), P = this.pump, tau = o.walk ? 0.26 : 0.09; for (const k in S) S[k] += (b[k] - S[k]) * ease(tau);
+    const I = o.info, S = this.slow ??= { tilt: b.tilt }, ease = tau => 1 - Math.exp(-dt / tau), P = this.pump;
+    // the shoulder line: small wobbles (camera noise, the shoulders of a jog) are smoothed, a real lean goes through at once. wob: how much your shoulders tilt with every step
+    { const e = Math.abs(raw.tilt - S.tilt), wob = this.wob = o.walk ? (this.wob ?? 3.5) + (clamp(e * 1.6, 1.5, 6.5) - (this.wob ?? 3.5)) * ease(0.9) : 3.5, [calm, from, to] = o.walk ? [0.26, wob + 0.2, wob + 2.5] : [0.09, 1.5, 5], k = clamp((e - from) / (to - from), 0, 1); S.tilt += (raw.tilt - S.tilt) * ease(calm + (0.015 - calm) * k * k * (3 - 2 * k)); }
     const busy = {}; for (const h of this.hands.values()) if (now - h.lastT < 0.25 && (h.lit || h.beam)) busy[h.side2] = true; I.casting = !!(busy.L || busy.R);
 
     // ---- walk: both hands and both shoulders go up and down ----
@@ -110,24 +122,26 @@ export class Tracker {
     const upH = [...this.hands.values()].find(h => h.raised && now - h.lastT < 0.35); if (upH) { this.upT = now; this.upS = upH.side2; } const spell = now - (this.upT ?? -9) < 0.5, free = P[this.upS === 'L' ? 'R' : 'L'], may = !spell || !(this.upS === 'L' ? b.gR : b.gL) && free.pace > 0.6 && free.turns.filter(t => now - t < 1.3).length >= 2;
     if (bounce && !this.hop && !spell) { this.hop = true; this.rw ||= 1; }
     if (this.hop) {
-      if (!blind && both > 0.38) { this.hop = false; this.goT = now; } else if (now - Math.max(P.bL.turns.at(-1) ?? -9, P.bR.turns.at(-1) ?? -9) > 0.5) { this.hop = false; this.rw = 0; P.bL.clear(); P.bR.clear(); } else this.rw = beatRate > (this.rw === 2 ? 2.4 : beat.length > 3 ? 3.35 : 3.9) ? 2 : 1;
+      if (!blind && both > 0.38) { this.hop = false; this.goT = now; this.runT = now; } else if (now - Math.max(P.bL.turns.at(-1) ?? -9, P.bR.turns.at(-1) ?? -9) > 0.5) { this.hop = false; this.rw = 0; P.bL.clear(); P.bR.clear(); } else this.rw = beatRate > (this.rw === 2 ? 2.4 : beat.length > 3 ? 3.35 : 3.9) ? 2 : 1;
     } else if (!this.rw) {
       const dL = P.L.drift, dR = P.R.drift, apart = dL * dR < 0 && Math.min(Math.abs(dL), Math.abs(dR)) > 0.07 / sens.walk, again = now - last < 0.3 && P.L.dir && P.R.dir; // hands crossing = a jog for sure; hands together need one turn, so raising both arms is not a step
       if (may && both > 0.45 && sh > 0.05 && (apart || again) && now - (this.jumpT ?? -9) > 0.6 && (B.cy - b.cy) / B.sw < 0.12 && (b.ny - B.ny) / B.sw < 0.2) { this.rw = 1; this.stillT = 0; this.goT = now; }
     } else {
-      const top = Math.max(pL, pR); this.stillT = top < 0.38 ? this.stillT + dt : 0; if (this.stillT > 0.1 || now - Math.max(last, this.goT) > 0.7) { this.rw = 0; this.stillT = 0; for (const k of ['L', 'R']) P[k].clear(); } else { const p = busy.L ? pR : busy.R ? pL : pace; if (this.rw === 1 ? (may || p > 1.5) && rate > 3.15 && p > 0.7 || rate > 2.9 && p > 3 || p > 5.5 : rate < 2.25 && p < 3.2) this.rw = 3 - this.rw; /* a short quick start makes you run, then an easy swing keeps it going */ }
+      const top = Math.max(pL, pR); this.stillT = top < 0.38 ? this.stillT + dt : 0; if (this.stillT > 0.1 || now - Math.max(last, this.goT) > 0.7) { this.rw = 0; this.stillT = 0; for (const k of ['L', 'R']) P[k].clear(); } else { const p = busy.L ? pR : busy.R ? pL : pace; if (this.rw === 1 ? (may || p > 1.5) && rate > 3.15 && p > 0.7 || rate > 2.9 && p > 3 || p > 5.5 && rate > 2.65 : rate < 2.25 && p < 3.2 || now - this.runT < 1.1 && rate > 0 && rate < 2.65) { this.rw = 3 - this.rw; this.runT = now; } /* the first swings can look like a run: for a second it must prove it */ /* a short quick start makes you run, then an easy swing keeps it going */ }
     }
 
     // ---- the learning AI: starts and stops your walk, jump and roll a little before the rules are sure ----
     const lift = (B.cy - b.cy) / B.sw, drop = (b.ny - B.ny) / B.sw, want = S.tilt - clamp(B.tilt, -3, 3); let act = null; if (this.mind?.on) {
       const c1 = v => clamp(v, -2.5, 2.5), rel = v => (v === null ? 0 : c1((v - b.cy) / B.sw - 0.6)), dL = P.L.drift, dR = P.R.drift, swing = blind ? sh * 2.5 : Math.min(P.L.pace, P.R.pace), x = [rel(b.hL), rel(b.hR), blind ? 1 : 0, c1(dL * 5), c1(dR * 5), c1(Math.sign(dL * dR) * Math.sqrt(Math.abs(dL * dR)) * 5), c1(P.L.pace), c1(P.R.pace), c1(P.sL.pace * 6), c1(P.sR.pace * 6), c1(lift * 6), c1(drop * 5), c1(vy), c1(vn), c1(clamp(now - last, 0, 1)), I.casting ? 1 : 0, c1(want / 10)], e = { swing, lift, drop, vy, vn, air: now - (this.jumpT ?? -9) < 1.1 || now - (this.rollT ?? -9) < 1.1 };
       const rule = now - (this.jumpR ?? -9) < 0.25 ? 2 : now - (this.rollR ?? -9) < 0.25 ? 3 : this.rw ? 1 : 0; act = this.watch.step(x, rule, now, e, this.mind.learning); this.bodyView = { x, e, fresh: true };
-      const far = Math.abs(want); if (far > 6.5) { this.leanMax = Math.max(this.leanMax ?? 0, far); this.leanFor = (this.leanFor ?? 0) + dt; } else { if (this.leanFor > 0.6 && this.mind.learning) this.mind.leaned(this.leanMax); this.leanFor = this.leanMax = 0; }
+      const out = Math.abs(want); if (out > 6.5) { this.leanMax = Math.max(this.leanMax ?? 0, out); this.leanFor = (this.leanFor ?? 0) + dt; } else { if (this.leanFor > 0.6 && this.mind.learning) this.mind.leaned(this.leanMax); this.leanFor = this.leanMax = 0; }
     } this.want = want; o.walk = act === 1 && !this.rw && may ? 1 : act === 0 ? 0 : this.rw;
 
     // ---- turn: only the tilt of the shoulder line, in degrees. Where you sit and how twisted you look do not count (the camera only guesses depth) ----
     const dead = 4.5 * sens.dead * (o.walk || I.casting ? 1.25 : 1); this.leanT = Math.abs(want) > dead ? this.leanT + dt : 0;
-    const mag = this.leanT > (o.walk ? 0 : 0.05) ? Math.abs(want) - dead : 0, tgt = Math.sign(want) * Math.min(1, Math.max(0, mag) / (this.mind?.turnSpan(dead) ?? 7.5) * sens.turn) ** 0.85; this.turnS += (tgt - this.turnS) * ease(0.07); o.turn = Math.abs(this.turnS) < 0.04 ? 0 : this.turnS; I.turn = o.turn;
+    // you come back towards level: the turn ends right then, not when you have arrived. Leaning out again, or staying there, turns again
+    const far = Math.abs(want), T = this.lean ??= { side: 0, peak: 0, back: false, low: 0, t: 0 }; if (Math.sign(want) !== T.side || far < dead * 0.8) Object.assign(T, { side: Math.sign(want), peak: far, back: false }); else if (!T.back) { T.peak = Math.max(far, T.peak - dt * 2); if (T.peak - far > Math.max(o.walk ? 4 : 2.5, T.peak * 0.25)) { T.back = true; T.low = far; T.t = now; } } else { if (far < T.low - 0.4) { T.low = far; T.t = now; } if (far > T.low + 2.5 || now - T.t > 0.22) { T.back = false; T.peak = far; } }
+    const mag = !T.back && this.leanT > (o.walk || far > dead + 2.5 ? 0 : 0.05) ? far - dead : 0, tgt = Math.sign(want) * Math.min(1, Math.max(0, mag) / (this.mind?.turnSpan(dead) ?? 7.5) * sens.turn) ** 0.85; this.turnS += (tgt - this.turnS) * ease(T.back ? 0.01 : 0.035); o.turn = Math.abs(this.turnS) < 0.04 ? 0 : this.turnS; I.turn = o.turn;
 
     // ---- jump and roll: quick moves only, slow slouching does nothing ----
     const jr = this.jumpArm && lift > (this.rw ? 0.19 : 0.16) / sens.jump && vy > 0.5; if (jr) { this.jumpArm = false; this.jumpR = now; if (now - (this.jumpE ?? -9) <= 0.6) this.jumpT = now; } if (jr && now - (this.jumpE ?? -9) > 0.6 || act === 2 && now - (this.jumpT ?? -9) > 0.7) { o.jump = this.q.jump = true; this.jumpT = now; if (!jr) this.jumpE = now; } if (lift < 0.08) this.jumpArm = true;

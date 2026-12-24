@@ -103,6 +103,7 @@
   <label>Learn my moves <input id="s_learn" type="checkbox"></label><p id="mindInfo"></p><div class="row"><button id="teach" class="btn alt small">Teach it again</button><button id="forget" class="btn alt small">Forget my moves</button></div>
   <h3>View</h3>
   <label>Camera distance <input id="s_camDist" type="range" min="3" max="12" step="0.1"></label><label>Camera height <input id="s_camHeight" type="range" min="1" max="6" step="0.1"></label><label>On-screen buttons <input id="s_pad" type="checkbox"></label>
+  <p class="note" id="camInfo"></p>
   <div class="row"><button id="recal" class="btn small">Re-calibrate</button><button id="closeSettings" class="link">Close</button></div>
 </section>
 <script>/* localhost:8080/?resetbosses makes all bosses undefeated again; pets and settings stay */ if (/[?&]resetbosses\b/.test(location.search)) { try { const k = "lostmage.save.v1", s = JSON.parse(localStorage.getItem(k) || "{}"); s.bosses = []; localStorage.setItem(k, JSON.stringify(s)); } catch (e) { console.warn(e); } history.replaceState(null, "", location.pathname); }</script>

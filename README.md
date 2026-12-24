@@ -24,11 +24,13 @@ Use Chrome or Edge (voice commands use the browser's speech recognition).
 | Jump | lift your body up quickly |
 | Roll | duck your head, then come back up |
 | Fire | raise a fist = fire grows; open the hand = fireball (held 0.9 s or longer = fire-bomb); raise a straight hand = beam; open both fists together or snap = sparks |
-| Voice | "map", "pause", "resume"; pets: "come Vex", "fly Vex" (sends it away safe), "attack Vex", "ultimate Vex" (same for Lumi) |
+| Voice | say it your way: "give ult Vex", "super attack Vex", "Lumi heal me", "Vex and Lumi, ultimate", "Vex go home", "attack him Vex", "open the map", "pause". `game/intent.js` finds out what you mean; test: `speech()` in `game/check.js` |
 
 One hand can cast while the other keeps the walk going.
 
 Camera light: `game/eye.js` measures the light on your face and hands all the time and gives every picture the brightness, contrast and colour it needs. The settings were chosen by testing the detectors on 11 kinds of cameras (dark, bright, foggy, harsh, warm, cold...). The posture check stops you only when it is very dark or very bright.
+
+Speed: the two readers take the pictures straight from the camera, without waiting for the game (Chrome and Edge). When a reader is slow on your computer, it tries a second way for a moment and keeps the faster one. Big shoulder moves are not smoothed, and a turn ends when you begin to come back, not when you have arrived. Settings shows how late the camera is.
 
 Finding a fist: the hand finder was made for open palms and often misses a fist, above all when you sit further back. The body reader knows where your wrist is, so `game/eye.js` points the finger reader at it: it shows a drawn hand on that place for one look, then the real picture. A blurry, half closed looking fist counts too when it stays for a moment. The text above the camera picture tells you what the game sees.
 
