@@ -84,8 +84,7 @@ Voice: "come <pet>", "fly <pet>" (flies up and vanishes, so it takes no damage),
 ## Progress
 No levels, skill only. Auto-save in the browser.
 
-## Name and look
-- Name / domain: **LostMage**
+## Look
 - Interface: dark glass, warm text, gold lines, book-style titles
 
 ## Settings

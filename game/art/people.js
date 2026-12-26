@@ -68,7 +68,7 @@ const hemPaint = (hexc, at = 0.93, bandM = 0.35) => (p, a, b) => { const e = Mat
 // =================== male mage: battle-mage in navy, leather and steel, with a red cape ===================
 export function mageMale() {
   const s = skeleton(new Sculpt(), { ...ADULT, sh: [0.192, 1.45, -0.022] }), J = joints(s), navy = wool(0x263a63), under = wool(0x20222b), brown = leather(0x5a3820), dk = leather(0x34200f);
-  // his head, hair and hands are real human shapes made in Blender: see real.js and tools/people.py
+  // his head, hair and hands are real human shapes made in Blender: see real.js and scripts/people.py
   shirt(s, J, navy, { w: 1.1, d: 1.05, waist: 0.98 }); trousers(s, J, wool(0x33302f)); boots(s, J, leather(0x3b2415), { cuffM: leather(0x5f3d22) });
   // back of the collar and stand-up collar
   s.part(0.0052, { k: 0.012, paint: wear(0.4) }); s.ell('Torso', [0, 1.475, -0.06], [0.1, 0.055, 0.045], navy); s.ring('Torso', [0, 1.525, -0.02], 0.078, 0.076, 0.011, 0.04, navy, { rot: [0.22, 0, 0] }); s.ring('Torso', [0, 1.562, -0.014], 0.083, 0.081, 0.006, 0.005, gold, { rot: [0.22, 0, 0] });

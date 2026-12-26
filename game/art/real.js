@@ -1,4 +1,4 @@
-// Real human heads and hands (made in Blender by tools/people.py) worn by the sculpted, clothed bodies.
+// Real human heads and hands (made in Blender by scripts/people.py) worn by the sculpted, clothed bodies.
 import * as THREE from 'three';
 const ROOT = new URL('../../assets/people/', import.meta.url).href;
 export const REAL = {

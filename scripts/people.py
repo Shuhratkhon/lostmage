@@ -1,5 +1,5 @@
 # Builds LostMage's people from real human bodies (Blender 4.5 + the MPFB add-on + the CC0 MakeHuman asset pack).
-# Run: blender --background --python tools/people.py -- <person> <what> [output folder]
+# Run: blender --background --python scripts/people.py -- <person> <what> [output folder]
 #   what = look   : render close-ups to check the face
 #   what = export : write the head and hands, fitted to the game skeleton, to assets/people/<person>.bin + textures
 import bpy, sys, os, math, addon_utils

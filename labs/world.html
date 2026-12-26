@@ -1,0 +1,7 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>LostMage - world lab</title><style>body{margin:0;overflow:hidden;background:#222}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script></head><body>
+<script type="module">
+// slow look around the meadow; __w(x, height, z, yaw, pitch) in the console goes anywhere
+await import('../game/art/worldlab.js'); let on = true; const go = window.__w; window.__w = (...a) => { on = false; return go(...a); };
+const turn = t => { if (on) { go(0, 9, 0, t / 9000, -0.12); requestAnimationFrame(turn); } }; turn(performance.now());
+</script></body></html>
